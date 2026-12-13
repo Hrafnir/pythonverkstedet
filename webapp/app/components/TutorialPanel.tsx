@@ -29,9 +29,9 @@ export default function TutorialPanel({ topic, onTopic, onTry, onExample }: {
     try {localStorage.setItem("skolepython-tutorial-progress",JSON.stringify(next));}catch{setNotice("Progresjonen er bare lagret til du lukker siden.");}
   }
   return <article ref={detailRef} className="tutorial-detail">
-    <button className="back-link" onClick={()=>navigate("tutorials")}>← Alle tutorials</button>
+    <button className="back-link" onClick={()=>navigate("tutorials")}>← Alle veiledninger</button>
     <h3>{tutorial.title}</h3>
-    <label className="tutorial-step-picker">Steg {index+1} av {tutorial.steps.length}<select aria-label="Velg tutorial-steg" value={index} onChange={e=>navigate(`tutorial:${tutorial.id}:${e.target.value}`)}>{tutorial.steps.map((s,i)=><option key={s.title} value={i}>{i+1}. {s.title}{completed.includes(`${tutorial.id}:${i}`)?" ✓":""}</option>)}</select></label>
+    <label className="tutorial-step-picker">Steg {index+1} av {tutorial.steps.length}<select aria-label="Velg veiledningssteg" value={index} onChange={e=>navigate(`tutorial:${tutorial.id}:${e.target.value}`)}>{tutorial.steps.map((s,i)=><option key={s.title} value={i}>{i+1}. {s.title}{completed.includes(`${tutorial.id}:${i}`)?" ✓":""}</option>)}</select></label>
     <progress max={tutorial.steps.length} value={tutorial.steps.filter((_,i)=>completed.includes(`${tutorial.id}:${i}`)).length} aria-label="Steg du har markert gjennomført" />
     <h4>{step.title}</h4><p className="tutorial-explanation">{step.explanation}</p>
     <div className="button-row"><button className="primary" onClick={()=>onTry(example)}>Bruk stegets kode</button><button onClick={async()=>{try{await navigator.clipboard.writeText(step.code);setNotice("Stegets kode er kopiert.");}catch{setNotice("Kopiering ble blokkert. Marker koden over og kopier manuelt.");}}}>Kopier steget</button></div>
@@ -40,7 +40,7 @@ export default function TutorialPanel({ topic, onTopic, onTry, onExample }: {
     <section className="tutorial-check"><h4>Test og forklar</h4><p>{step.check}</p></section>
     <h4>Prøv selv</h4><p>{step.experiment}</p>
     <label className="tutorial-complete"><input type="checkbox" checked={completed.includes(key)} onChange={toggleCompleted}/> Jeg har testet og kan forklare steget</label><p className="muted">Dette er egenvurdering, ikke en automatisk godkjenning av koden.</p>
-    <nav className="tutorial-navigation" aria-label="Tutorial-steg"><button disabled={index===0} onClick={()=>navigate(`tutorial:${tutorial.id}:${index-1}`)}>← Forrige</button><span>{index+1} / {tutorial.steps.length}</span>{index<tutorial.steps.length-1?<button onClick={()=>navigate(`tutorial:${tutorial.id}:${index+1}`)}>Neste →</button>:<button onClick={()=>navigate("tutorials")}>Velg neste program →</button>}</nav>
+    <nav className="tutorial-navigation" aria-label="Veiledningssteg"><button disabled={index===0} onClick={()=>navigate(`tutorial:${tutorial.id}:${index-1}`)}>← Forrige</button><span>{index+1} / {tutorial.steps.length}</span>{index<tutorial.steps.length-1?<button onClick={()=>navigate(`tutorial:${tutorial.id}:${index+1}`)}>Neste →</button>:<button onClick={()=>navigate("tutorials")}>Velg neste program →</button>}</nav>
     {notice&&<p role="status">{notice}</p>}
   </article>;
 }

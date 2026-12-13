@@ -39,6 +39,36 @@ async function start() {
 let pendingInputResolve = null;
 let executionActive = false;
 
+function projectImports(pyodide, code, localModules) {
+  // Les importene uten å kjøre prosjektfiler, også når de importerer hverandre.
+  if (!code.includes("import")) return new Set();
+  const findImports = pyodide.pyimport("pyodide.code.find_imports");
+  const pending = [code];
+  const visited = new Set();
+  const imports = new Set();
+  try {
+    while (pending.length) {
+      const names = findImports(pending.pop());
+      try {
+        for (const name of names.toJs()) {
+          const root = name.split(".")[0];
+          if (!localModules.has(root)) {
+            imports.add(name);
+          } else if (!visited.has(root)) {
+            visited.add(root);
+            pending.push(localModules.get(root));
+          }
+        }
+      } finally {
+        names.destroy();
+      }
+    }
+    return imports;
+  } finally {
+    findImports.destroy();
+  }
+}
+
 self.onmessage = async (event) => {
   if (event.data?.type === "input-response") {
     const resolve = pendingInputResolve;
@@ -97,21 +127,21 @@ if hasattr(_skolepython_builtins, "_skolepython_original_input"):
   try {
     pyodide.FS.mkdirTree("/home/pyodide");
     pyodide.FS.chdir("/home/pyodide");
+    const localModules = new Map();
     for (const file of files) {
       const name = String(file?.name ?? "").replace(/\\/g, "/").split("/").at(-1);
       if (!name || !/\.(?:txt|csv|py)$/i.test(name) || typeof file?.content !== "string") continue;
       pyodide.FS.writeFile(name, file.content, { encoding: "utf8" });
+      if (/\.py$/i.test(name)) localModules.set(name.slice(0, -3), file.content);
     }
-    const usesGame = /(?:^|\n)\s*(?:from\s+spill\s+import|import\s+spill\b)/.test(code);
-    const localModules = new Set(files
-      .map((file) => String(file?.name ?? "").replace(/\\/g, "/").split("/").at(-1))
-      .filter((name) => /\.py$/i.test(name ?? ""))
-      .map((name) => name.replace(/\.py$/i, "")));
-    const packageCode = code.split("\n").filter((line) => {
-      const importName = line.trim().match(/^(?:from|import)\s+([A-Za-z_]\w*)/)?.[1];
-      return importName !== "spill" && !localModules.has(importName);
-    }).join("\n");
-    await pyodide.loadPackagesFromImports(packageCode);
+    const imports = projectImports(pyodide, code, localModules);
+    const usesGame = imports.delete("spill");
+    const usesTurtle = imports.delete("turtle");
+    const usesMatplotlib = usesTurtle || imports.has("matplotlib");
+    if (imports.size) {
+      const packageCode = [...imports].map((name) => `import ${name}`).join("\n");
+      await pyodide.loadPackagesFromImports(packageCode);
+    }
     stdout = "";
     stderr = "";
     globals = pyodide.globals.get("dict")();
@@ -133,7 +163,6 @@ def _skolepython_input(prompt=""):
 
 _skolepython_builtins.input = _skolepython_input
 `, { globals });
-    const usesTurtle = /(?:^|\n)\s*(?:from\s+turtle\s+import|import\s+turtle\b)/.test(code);
     if (usesTurtle) {
       await pyodide.loadPackage("matplotlib");
       await pyodide.runPythonAsync(`
@@ -518,7 +547,6 @@ _spill_module.__all__ = ["Snake"]
 _sys.modules["spill"] = _spill_module
 `, { globals });
     }
-    const usesMatplotlib = usesTurtle || /\b(matplotlib|pyplot)\b/.test(code);
     if (usesMatplotlib) {
       await pyodide.runPythonAsync(`
 import matplotlib
@@ -573,6 +601,7 @@ _skolepython_sys.settrace(_skolepython_tracer)
 `, { globals });
     }
     try {
+      self.postMessage({ type: "executing" });
       await pyodide.runPythonAsync(code, { globals });
     } finally {
       if (mode === "trace") await pyodide.runPythonAsync("_skolepython_sys.settrace(None)", { globals });

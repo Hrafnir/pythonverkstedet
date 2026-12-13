@@ -1,0 +1,88 @@
+.studio .teacher-directory,
+.studio .teacher-directory :is(summary, details) { font-size: 16px; }
+.studio .teacher-directory button { font-size: 14px; }
+.studio .teacher-directory > h2 { margin: 2rem 0 1rem; }
+.studio .teacher-directory a {
+  color: var(--green-dark);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+  text-decoration-thickness: 1px;
+}
+.studio .teacher-directory a:hover { text-decoration-thickness: 2px; }
+.studio .teaching-routes article { display: flex; flex-direction: column; align-items: start; }
+.studio .teaching-routes strong { color: var(--green); }
+.studio .teaching-routes h3 { margin: .35rem 0 0; font-size: 19px; }
+.studio .teaching-routes ol { margin: 0 0 1rem; padding-left: 1.4rem; }
+.studio .teaching-routes li { padding: .15rem 0; }
+.studio .teaching-routes article > a { margin-top: auto; font-size: 14px; }
+.studio .teaching-session {
+  padding: clamp(14px, 3vw, 30px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+.studio .teaching-session label { display: grid; gap: 4px; min-width: 0; font-size: 16px; }
+.studio .teaching-session .button-row { align-items: end; gap: 12px; }
+.studio .teaching-session > h3 { font-size: 21px; margin-bottom: 0; }
+.studio .teacher-notes h3 { margin: 1em 0 .5em; color: var(--green-dark); }
+.studio .teacher-notes ul { margin: .4em 0; padding-left: 1.2em; }
+.studio .teacher-notes li + li { margin-top: .3em; }
+.studio .teaching-session pre {
+  background: var(--cream);
+  padding: 1em;
+  border-radius: 8px;
+  font-size: 14px;
+}
+@media print, screen and (min-width: 940px) {
+  .teacher-notes, .session-solution {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 2em;
+    align-items: start;
+  }
+  .teacher-notes > :is(.session-plan, .session-solution) { grid-column: 1 / -1; }
+  .teacher-notes .session-solution { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+}
+@page { size: A4; margin: 12mm; }
+@media print {
+  .studio .course-print { font: 10.5pt/1.3 Arial, sans-serif; }
+  .studio .course-print article:first-child { break-before: auto; }
+  .studio .course-print article + article { break-before: page; }
+  .studio .course-print header { border-bottom: 1pt solid; padding-bottom: 1mm; }
+  .studio .course-print header > div {
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    font-size: 9pt;
+    font-weight: bold;
+  }
+  .studio .course-print h2 { margin: 1.5mm 0; font-size: 17pt; }
+  .studio .course-print h2 span { font-size: 10pt; font-weight: normal; margin-left: 2mm; }
+  .studio .course-print h3 { margin: 3mm 0 1mm; color: black; font-size: 12pt; break-after: avoid; }
+  .studio .course-print p { margin: 1.3mm 0; }
+  .studio .course-print .sheet-name { margin: 3mm 0; }
+  .studio .course-print pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: visible;
+    font: 9.5pt/1.23 var(--mono);
+    margin: 2mm 0;
+    border: 1px solid #999;
+    padding: 2.5mm;
+    break-inside: avoid;
+  }
+  .studio .course-print .teacher-notes { font-size: 10pt; column-gap: 6mm; }
+  .studio .course-print .session-solution { column-gap: 6mm; }
+  .studio .course-print .teacher-notes pre { font-size: 9pt; }
+  .studio .course-print .writing-lines {
+    height: 14mm;
+    margin-bottom: 2mm;
+    border-bottom: 1px solid #888;
+    break-inside: avoid;
+  }
+  .studio .course-print .writing-lines::before {
+    content: "";
+    display: block;
+    height: 7mm;
+    border-bottom: 1px solid #888;
+  }
+}

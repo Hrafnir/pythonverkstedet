@@ -11,7 +11,7 @@ export const challengeCases: Record<string,string[]> = {
   'missing-leg':['Hypotenusen må være lengre enn kateten. Forklar feilen ved hypotenus 4 og katet 5.'],
   'largest-without-max':['Prøv [−8, −2, −5] og omvendt rekkefølge: størst er −2.'],
   'average-analysis':['[2, 2, 2] gir gjennomsnitt 2 og ingen over gjennomsnittet.'],
-  'count-vowels':['Prøv «ÆØÅ» (3), «rhythm» (0) og både små/store bokstaver.'],
+  'count-vowels':['Prøv «ÆØÅ» (3), «str» (0) og både små/store bokstaver.'],
   'turtle-polygon':['Bytt til 3 sider/120° og 8 sider/45°. Begge skal lukke seg.'],
   'triangle-classifier':['Prøv 3,3,3; 3,3,4; 1,2,4. Den siste er ingen trekant. Alle lengder må være positive.'],
   'prime-number':['1 er ikke primtall, 2 er primtall, 49 er ikke primtall.'],

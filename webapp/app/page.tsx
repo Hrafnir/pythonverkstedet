@@ -5,6 +5,8 @@ import { exampleFiles, exampleDataFiles, completeExample } from "./lib/exampleFi
 import LessonPanel from "./components/LessonPanel";
 import PracticePanel from "./components/PracticePanel";
 import CoursePrint from "./components/CoursePrint";
+import { lessonPath } from "./content/lessonPath";
+import { assessLesson,controls } from "./content/lessonChecks";
 import { learningOrder } from "./content/learning";
 import type { HelpExample } from "./components/HelpPanel";
 const HelpPanel = lazy(() => import("./components/HelpPanel"));
@@ -12,7 +14,7 @@ const TeacherView = lazy(() => import("./components/TeacherView"));
 import { analyzePythonError } from "./lib/pythonErrors";
 import type { ErrorCoach } from "./lib/pythonErrors";
 import { PythonEditor } from "./components/PythonEditor";
-import { readStored, writeStored, isCodeMap } from "./lib/storage";
+import { readStored, isCodeMap } from "./lib/storage";
 import { modules } from "./content/course";
 import type { Module } from "./content/course";
 "use client";
@@ -25,26 +27,8 @@ import type { ExamLevel, ExamTask } from "./examTraining";
 import { pygameTutorials } from "./pygameTutorials";
 import type { PygameTutorial } from "./pygameTutorials";
 
-type LocalProject = {
-  id: string;
-  name: string;
-  code: string;
-  updatedAt: string;
-  files?: ProjectFile[];
-  activeFileId?: string;
-};
-
-type ProjectFile = {
-  id: string;
-  name: string;
-  code: string;
-};
-
-type PythonDataFile = {
-  name: string;
-  content: string;
-  size: number;
-};
+import { serializeProject, parseProject, MAX_PROJECT_BYTES } from "./lib/projectArchive";
+import type { LocalProject, PythonDataFile, ProjectFile } from "./lib/projectArchive";
 
 type PythonVariable = {
   name: string;
@@ -870,17 +854,28 @@ function SnakePlayer({ config, onRestart }: { config: SnakeGameConfig; onRestart
   );
 }
 
+declare const __SKOLEPYTHON_BUILD__:string;
 export default function Home() {
   const [view, setActiveView] = useState<"code"|"learn"|"pygame"|"challenge"|"exam"|"teacher"|"libraries">("code");
   const playground=view==="code", pygameView=view==="pygame", curriculumView=view==="teacher", libraryView=view==="libraries", challengeView=view==="challenge", examTrainingView=view==="exam";
   const [hydrated,setHydrated]=useState(false);
+  const [teacherPrint,setTeacherPrint]=useState(false);
+  function printBook(teacher:boolean){
+    setTeacherPrint(teacher);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>window.print()));
+  }
+  const [lessonWidth,setLessonWidth]=useState(()=>readStored("skolepython-panel",370,n=>Number.isInteger(n)&&Number(n)>=340&&Number(n)<=540));
+  const [projector,setProjector]=useState(false);
   const [lessonStep,setLessonStep]=useState(0);
   const [helpOpen,setHelpOpen]=useState(false),[helpQuery,setHelpQuery]=useState(""),[helpTopic,setHelpTopic]=useState("");
   const [workspaceTab,setWorkspaceTab]=useState("code"),[resultTab,setResultTab]=useState("output");
   const [focusMode,setFocusMode]=useState(false),[filesOpen,setFilesOpen]=useState(false),[editorShare,setEditorShare]=useState(62);
   const [saveNotice,setSaveNotice]=useState("");
   const [lastSuccessfulCode,setLastSuccessfulCode]=useState<string|null>(null);
-  const [undoCode,setUndoCode]=useState<string|null>(null);
+  const [replacements,setReplacements]=useState<Record<string,string>>({});
+  const failedWrites = useRef(new Set<string>());
+  const [dataChanged,setDataChanged] = useState(false);
+  const [loadingPackages,setLoadingPackages] = useState(false);
   const routeApplying=useRef(false),routeInitialized=useRef(false);
   const [fileAreas,setFileAreas]=useState<Record<string,PythonDataFile[]>>(()=>readStored("skolepython-datafiles",{}, value => !!value && typeof value === "object" && !Array.isArray(value) && Object.values(value).every(files => Array.isArray(files) && files.every(f => f && typeof f.name === "string" && typeof f.content === "string" && typeof f.size === "number"))));
 
@@ -896,7 +891,8 @@ export default function Home() {
   const [completedExamTasks, setCompletedExamTasks] = useState<string[]>([]);
   const [examCheckFeedback, setExamCheckFeedback] = useState<string[]>([]);
   const [code, setCode] = useState("");
-  const [labTab, setLabTab] = useState<"practice" | "solution">("practice");
+  const [labTab, setLabTab] = useState<"practice" | "solution" | "answer">("practice");
+  const [answers,setAnswers]=useState<Record<number,string>>(()=>readStored("skolepython-answers",{},isCodeMap));
   const [practiceCodes, setPracticeCodes] = useState<Record<number, string>>({});
   const [solutionCodes, setSolutionCodes] = useState<Record<number, string>>(
     Object.fromEntries(modules.map((module) => [module.id, module.starterCode])),
@@ -931,8 +927,8 @@ export default function Home() {
   const [turtleExpanded, setTurtleExpanded] = useState(false);
   const [editorFontSize, setEditorFontSize] = useState(19);
   const [editorFullscreen, setEditorFullscreen] = useState(false);
-  const [desktopFilePath, setDesktopFilePath] = useState("");
-  const [dataFileStatus, setDataFileStatus] = useState("Ingen datafiler er lagt til ennå.");
+  const desktopPaths = useRef(new Map<string,string>());
+  const [dataFileStatus, setDataFileStatus] = useState("");
   const [feedbackDialogOpen, setFeedbackDialogOpen] = useState(false);
   const [feedbackKind, setFeedbackKind] = useState("Forslag");
   const [feedbackMessage, setFeedbackMessage] = useState("");
@@ -949,8 +945,8 @@ export default function Home() {
   const turtleDialogRef = useRef<HTMLDivElement | null>(null);
   const plotDialogRef = useRef<HTMLDivElement | null>(null);
   const runnerBusy = runnerStatus === "loading" || runnerStatus === "running" || runnerStatus === "input";
-  const resultIsStale = executedCode !== null && code !== executedCode && !runnerBusy;
-  const runButtonLabel = runnerStatus === "loading" ? "Laster Python …" : runnerStatus === "running" ? "Kjører …" : runnerStatus === "input" ? "Venter på svar …" : "Kjør kode";
+  const resultIsStale = executedCode !== null && (code !== executedCode || dataChanged);
+  const runButtonLabel = loadingPackages ? "Laster biblioteker …" : runnerStatus === "loading" ? "Laster Python …" : runnerStatus === "running" ? "Kjører …" : runnerStatus === "input" ? "Venter på svar …" : "Kjør kode";
   const activeLocalProject = normalizeProject(projects.find((item) => item.id === activeProjectId) ?? projects[0] ?? firstProject);
   const activePygameTutorial = pygameTutorials.find((tutorial) => tutorial.id === selectedPygameTutorialId) ?? pygameTutorials[0];
   const activeLocalFile = activeProjectFile(activeLocalProject);
@@ -981,24 +977,44 @@ export default function Home() {
   );
 
   const areaKey = playground ? `code:${activeProjectId}` : pygameView ? "pygame" : challengeView ? `challenge:${selectedChallengeId}` : examTrainingView ? `exam:${selectedExamTaskId}` : `learn:${activeId}:${labTab}`;
+  const fileKey = playground ? JSON.stringify([areaKey,activeLocalFile.id]) : areaKey;
+  const undoCode = replacements[fileKey] ?? null;
+  function setUndoCode(value:string|null, key=fileKey){
+    setReplacements(previous=>{const next={...previous}; if(value===null)delete next[key];else next[key]=value;return next;});
+  }
   const dataFiles = fileAreas[areaKey] ?? [];
   function setDataFiles(change: PythonDataFile[] | ((current:PythonDataFile[])=>PythonDataFile[])) {
+    if(executedCode!==null) setDataChanged(true);
+    clearAdvice();
     setFileAreas(current=>({...current,[areaKey]:typeof change==="function"?change(current[areaKey]??[]):change}));
   }
   function readLocal(key:string) {try {return window.localStorage.getItem(key);} catch {return null;}}
   function saveLocal(key: string, value: string) {
-    try { window.localStorage.setItem(key, value); setSaveNotice("Lagret på denne enheten"); }
-    catch { setSaveNotice("Kunne ikke lagre. Last ned koden før du lukker siden."); }
+    if(key==="bjornsveen-python-projects" && failedWrites.current.has("unreadable-projects")) return;
+    try { window.localStorage.setItem(key, value); failedWrites.current.delete(key); }
+    catch { failedWrites.current.add(key); }
+    setSaveNotice(failedWrites.current.size ? "Ikke lagret. Last ned en kopi før du lukker siden." : "Lagret på denne enheten");
   }
-  function canAssess() { return !runnerBusy && runnerStatus === "idle" && !!code.trim() && lastSuccessfulCode === code; }
+  function clearAdvice(){ setFeedback("");setChallengeCheckFeedback([]);setExamCheckFeedback([]); }
+  function canAssess() { return !resultIsStale && !runnerBusy && runnerStatus === "idle" && !!code.trim() && lastSuccessfulCode === code; }
   function stopExecution() {
     if(timeoutRef.current) clearTimeout(timeoutRef.current);
     workerRef.current?.terminate(); workerRef.current=null; executionRef.current=null;
     setRunnerStatus("idle");setPythonInputRequest(null);setLastSuccessfulCode(null);setExecutedCode(null);
+    setDataChanged(false);setLoadingPackages(false);
+    setPythonVariables([]);setTraceSteps([]);setErrorCoach(null);clearAdvice();
+    setPlotImages([]);setTurtleDrawing(null);setSnakeGame(null);
+    setResultTab("output"); setExpandedPlotIndex(null);setTurtleExpanded(false);
+    if(!runnerBusy) setOutput("Kjør koden for å se resultatet.");
     if(runnerBusy) setOutput("Kjøringen er stoppet. Du kan endre koden og prøve igjen.");
   }
+  useEffect(()=>{
+    setDataFileStatus("");setDataChanged(false);setPythonVariables([]);setTraceSteps([]);
+    setPlotImages([]);setTurtleDrawing(null);setSnakeGame(null);setErrorCoach(null);
+    setResultTab("output");setExpandedPlotIndex(null);setTurtleExpanded(false);clearAdvice();
+  },[fileKey]);
   function setView(next:typeof view) {
-    stopExecution();setActiveView(next);setUndoCode(null);setWorkspaceTab("code");
+    stopExecution();setActiveView(next);setWorkspaceTab("code");
     setExecutedCode(null);setPythonVariables([]);setTraceSteps([]);setPlotImages([]);setTurtleDrawing(null);setSnakeGame(null);setErrorCoach(null);
     if(pygameView&&next!=="pygame"){pendingPygameRunRef.current=null;setPygameStatus("loading");setPygameFrameKey(n=>n+1);}
   }
@@ -1022,10 +1038,10 @@ export default function Home() {
   }
   function newTutorialProject(example:HelpExample){newHelpExample(example);setHelpOpen(true);setHelpAddress(helpTopic);}
   function closeHelp() {setHelpOpen(false);setHelpAddress("");focusEditor();}
-  function backupCode(current:string) {
+  function backupCode(current:string, target=fileKey) {
     if(!current.trim()) return;
     const backups=readStored<{area:string;code:string;at:string}[]>("skolepython-recovery",[],Array.isArray);
-    if(!writeStored("skolepython-recovery",[...backups,{area:areaKey,code:current,at:new Date().toISOString()}].slice(-20))) setSaveNotice("Utkastet er i minnet. Last ned en kopi; lokal lagring er full.");
+    saveLocal("skolepython-recovery",JSON.stringify([...backups,{area:target,code:current,at:new Date().toISOString()}].slice(-20)));
   }
   function replaceWithUndo(next:string) {
     stopExecution();const current=pygameView?pygameCode:code;backupCode(current);setUndoCode(current);
@@ -1034,20 +1050,20 @@ export default function Home() {
   }
   function restorePreviousDraft() {
     const backups=readStored<{area:string;code:string;at:string}[]>("skolepython-recovery",[],Array.isArray);
-    const previous=backups.filter(b=>b && b.area===areaKey && typeof b.code==="string").at(-1);
+    const previous=backups.filter(b=>b && b.area===fileKey && typeof b.code==="string").at(-1);
     if(previous) replaceWithUndo(previous.code);
     else setShareStatus("Ingen tidligere erstatning er lagret for dette arbeidsområdet.");
   }
   function undoReplacement(){if(undoCode===null)return;const old=undoCode;setUndoCode(null);stopExecution();pygameView?updatePygameCode(old):updateCode(old);focusEditor();}
   function seedExampleFiles(source:string){const files=exampleFiles(source);if(files.length)setDataFiles(current=>[...current,...files.filter(f=>!current.some(old=>old.name===f.name))]);}
   function newHelpExample(example:HelpExample){
-    if(example.environment==="pygame"){backupCode(pygameCode);choosePygame();updatePygameCode(example.code);setUndoCode(pygameCode);closeHelp();return;}
+    if(example.environment==="pygame"){backupCode(pygameCode,"pygame");choosePygame();updatePygameCode(example.code);setUndoCode(pygameCode,"pygame");closeHelp();return;}
     const source=completeExample(example.id,example.code);
     const project=normalizeProject({id:crypto.randomUUID(),name:safeProjectName(`Eksempel ${example.title}`),code:source,updatedAt:new Date().toISOString()});
-    const next=[...projects,project];setView("code");setProjects(next);setActiveProjectId(project.id);setCode(source);setDesktopFilePath("");
+    const next=[...projects,project];setView("code");setProjects(next);setActiveProjectId(project.id);setCode(source);
     setFileAreas(current=>({...current,[`code:${project.id}`]:exampleFiles(source)}));
     saveLocal("bjornsveen-python-active-project",project.id);
-    if(!writeStored("bjornsveen-python-projects",next))setSaveNotice("Kun i minnet – last ned en kopi.");saveRoute("code");setHelpOpen(false);setOutput("Forutsi resultatet, og kjør eksemplet. Det forrige prosjektet er bevart.");focusEditor();
+    saveLocal("bjornsveen-python-projects",JSON.stringify(next));saveRoute("code");setHelpOpen(false);setOutput("Forutsi resultatet, og kjør eksemplet. Det forrige prosjektet er bevart.");focusEditor();
   }
   function insertHelpExample(example:HelpExample){
     if(directory||example.environment==="pygame"&&!pygameView){newHelpExample(example);return;}
@@ -1059,9 +1075,11 @@ export default function Home() {
   }
   useEffect(()=>{
     if(!hydrated)return;
-    const ok=writeStored("skolepython-module-drafts",practiceCodes)&&writeStored("skolepython-module-solutions",solutionCodes)&&writeStored("skolepython-datafiles",fileAreas);
-    if(!ok)setSaveNotice("Lokal lagring er full eller utilgjengelig. Last ned en kopi.");
-  },[practiceCodes,solutionCodes,fileAreas,hydrated]);
+    saveLocal("skolepython-answers",JSON.stringify(answers));
+    saveLocal("skolepython-module-drafts",JSON.stringify(practiceCodes));
+    saveLocal("skolepython-module-solutions",JSON.stringify(solutionCodes));
+    saveLocal("skolepython-datafiles",JSON.stringify(fileAreas));
+  },[practiceCodes,solutionCodes,fileAreas,answers,hydrated]);
   function applyRoute(){
     routeApplying.current=true;
     const [path,query=""]=location.hash.slice(1).split("?");const [part,id]=path.split("/");
@@ -1112,7 +1130,7 @@ export default function Home() {
         setCode(activeProjectFile(restored).code);
 
       } catch {
-        setSaveNotice("Lagrede prosjekter kunne ikke leses. Originaldata er bevart.");
+        failedWrites.current.add("unreadable-projects");setSaveNotice("Lagrede prosjekter kunne ikke leses. Originaldata er bevart.");
       }
     }
     if (savedPygameCode) setPygameCode(savedPygameCode);
@@ -1318,7 +1336,7 @@ export default function Home() {
             ))}
           </div>
         )}
-        <p aria-live="polite">{dataFileStatus}</p>
+        <p aria-live="polite">{dataFileStatus || (dataFiles.length ? "Filene over er klare til bruk." : "Ingen datafiler er lagt til ennå.")}</p>
       </div>
     );
   }
@@ -1501,9 +1519,8 @@ export default function Home() {
   }
 
   function updateCode(nextCode: string) {
-    setFeedback(""); setChallengeCheckFeedback([]); setExamCheckFeedback([]);
+    clearAdvice();
     setCode(nextCode);
-    setPythonVariables([]);
     if (examTrainingView && activeExamTask) {
       const nextExamCodes = { ...examCodes, [activeExamTask.id]: nextCode };
       setExamCodes(nextExamCodes);
@@ -1518,6 +1535,7 @@ export default function Home() {
     }
     if (!playground) {
       if (labTab === "practice") setPracticeCodes((current) => ({ ...current, [active.id]: nextCode }));
+      else if(labTab==="answer") setAnswers(current=>({...current,[active.id]:nextCode}));
       else setSolutionCodes((current) => ({ ...current, [active.id]: nextCode }));
       return;
     }
@@ -1545,18 +1563,42 @@ export default function Home() {
       `Område: ${context}`,
       `Skole: ${feedbackSchool.trim() || "Ikke oppgitt"}`,
       `Navn: ${feedbackName.trim() || "Ikke oppgitt"}`,
-      "Versjon: 0.17.0",
+      "Versjon: "+__SKOLEPYTHON_BUILD__,
     ].join("\n");
     setFeedbackDialogOpen(false);
     window.location.href = `mailto:skolepython@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   }
 
-  function switchLabTab(nextTab: "practice" | "solution") {
-    if (nextTab === labTab) return;
-    if (labTab === "practice") setPracticeCodes((current) => ({ ...current, [active.id]: code }));
-    else setSolutionCodes((current) => ({ ...current, [active.id]: code }));
+  function tryLessonExample(next:string) {
+    const key = "learn:"+active.id+":solution";
+    const previous = solutionCodes[active.id] ?? active.starterCode;
+    stopExecution();
+    if (previous !== next) {
+      backupCode(previous,key);
+      setUndoCode(previous,key);
+      setSolutionCodes(current=>({...current,[active.id]:next}));
+    }
+    setLabTab("solution");
+    setCode(next);
+    setDataFileStatus("");
+    const examples=exampleFiles(next);
+    if(examples.length) setFileAreas(current=>{
+      const existing = current[key] ?? [];
+      return {...current,[key]:[...existing,...examples.filter(file=>!existing.some(f=>f.name===file.name))]};
+    });
+    focusEditor();
+  }
+
+  function switchLabTab(nextTab: "practice" | "solution" | "answer") {
+    if (nextTab === labTab) {focusEditor();return;}
+    stopExecution();
     setLabTab(nextTab);
-    setCode(nextTab === "practice" ? (practiceCodes[active.id] ?? "") : (solutionCodes[active.id] ?? active.starterCode));
+    const next=nextTab==="practice" ? practiceCodes[active.id]??"" : nextTab==="answer" ? answers[active.id]??lessonPath[active.id].solution : solutionCodes[active.id]??active.starterCode;
+    setCode(next);
+    const key="learn:"+active.id+":"+nextTab;
+    const files=exampleFiles(next);
+    if(files.length && !fileAreas[key])setFileAreas(current=>({...current,[key]:files}));
+    focusEditor();
     setOutput("Trykk «Kjør kode» når du er klar.");
     setFeedback("");
     setErrorCoach(null);
@@ -1567,13 +1609,13 @@ export default function Home() {
     setSnakeGame(null);
   }
 
-  function checkChallengeAttempt(challenge: PythonChallenge) {
-    if (!canAssess()) { setChallengeCheckFeedback(["○ Kjør hele den gjeldende koden uten feil før du ber om råd."]); return; }
+  function checkChallengeAttempt(challenge: PythonChallenge,caseIndex:number) {
+    if (!canAssess()) { setChallengeCheckFeedback([dataChanged ? dataWarning : "○ Kjør hele den gjeldende koden uten feil før du ber om råd."]); return; }
     if (!code.trim()) {
       setChallengeCheckFeedback(["○ Editoren er tom ennå. Skriv ett lite steg eller hent startpunktet før du sjekker."]);
       return;
     }
-    setChallengeCheckFeedback(evaluateChallengeAttempt(challenge, code, output));
+    setChallengeCheckFeedback(evaluateChallengeAttempt(challenge, code, output,caseIndex));
   }
 
   function markChallengeComplete(challenge: PythonChallenge) {
@@ -1582,13 +1624,13 @@ export default function Home() {
     saveLocal("skolepython-completed-challenges", JSON.stringify(next));
   }
 
-  function checkExamAttempt(task: ExamTask) {
-    if (!canAssess()) { setExamCheckFeedback(["○ Kjør hele den gjeldende koden uten feil før du ber om råd."]); return; }
+  function checkExamAttempt(task: ExamTask,caseIndex:number) {
+    if (!canAssess()) { setExamCheckFeedback([dataChanged ? dataWarning : "○ Kjør hele den gjeldende koden uten feil før du ber om råd."]); return; }
     if (!code.trim()) {
       setExamCheckFeedback(["○ Kodefeltet er tomt. Skriv ett lite steg eller hent startpunktet først."]);
       return;
     }
-    setExamCheckFeedback(evaluateExamAttempt(task, code, output));
+    setExamCheckFeedback(evaluateExamAttempt(task, code, output,caseIndex));
   }
 
   function markExamTaskComplete(task: ExamTask) {
@@ -1605,7 +1647,7 @@ export default function Home() {
     const nextProjects = projects.map((item) => item.id === projectId ? normalized : item);
     setProjects(nextProjects);
     setActiveProjectId(projectId);
-    setDesktopFilePath("");
+
     setCode(activeProjectFile(normalized).code);
     setOutput("Prosjektet er åpnet. Trykk «Kjør kode» når du er klar.");
     setErrorCoach(null);
@@ -1632,7 +1674,7 @@ export default function Home() {
     const next = [...projects, project];
     setProjects(next);
     setActiveProjectId(project.id);
-    setDesktopFilePath("");
+
     setCode(project.code);
     setOutput("Nytt prosjekt opprettet lokalt på denne enheten.");
     setErrorCoach(null);
@@ -1696,6 +1738,8 @@ export default function Home() {
     const updated = { ...normalized, files: normalized.files!.map((file) => file.id === activeFile.id ? { ...file, name } : file) };
     const next = projects.map((item) => item.id === project.id ? updated : item);
     setProjects(next);
+    desktopPaths.current.delete(fileKey);
+    stopExecution(); setOutput("Filnavnet er endret. Kjør programmet på nytt.");
     setShareStatus(`Filen heter nå «${name}».`);
     saveLocal("bjornsveen-python-projects", JSON.stringify(next));
   }
@@ -1748,12 +1792,23 @@ export default function Home() {
     const project = projects.find((item) => item.id === activeProjectId);
     if (!project || !window.confirm(`Slette «${project.name}» fra denne enheten?`)) return;
     const next = projects.filter((item) => item.id !== activeProjectId);
+    setFileAreas(current=>{const updated={...current};delete updated[areaKey];return updated;});setOutput("Prosjektet er byttet. Kjør på nytt.");
     setProjects(next);
     setActiveProjectId(next[0].id);
     setCode(activeProjectFile(next[0]).code);
     setErrorCoach(null);
     saveLocal("bjornsveen-python-projects", JSON.stringify(next));
     saveLocal("bjornsveen-python-active-project", next[0].id);
+  }
+
+  function downloadArchive(){
+    try {
+      const archive=serializeProject(updateActiveProjectFile(activeLocalProject,code),dataFiles);
+      const url=URL.createObjectURL(new Blob([archive],{type:"application/json"}));
+      const link=document.createElement("a");
+      link.href=url;link.download=safeProjectName(activeLocalProject.name)+".skolepython";
+      link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+    } catch(error){setShareStatus(error instanceof Error?error.message:"Kunne ikke eksportere prosjektet.");}
   }
 
   function downloadProject() {
@@ -1780,7 +1835,9 @@ export default function Home() {
     const next = [...projects, project];
     setProjects(next);
     setActiveProjectId(project.id);
-    setDesktopFilePath(opened.filePath);
+    stopExecution();
+    desktopPaths.current.set(JSON.stringify(["code:"+project.id,project.activeFileId]),opened.filePath);
+    saveLocal("bjornsveen-python-active-project", project.id);
     setCode(opened.code);
     setOutput("Prosjektet er åpnet fra Mac-en.");
     setErrorCoach(null);
@@ -1788,24 +1845,37 @@ export default function Home() {
   }
 
   async function saveDesktopProject(saveAs = false) {
-    const project = projects.find((item) => item.id === activeProjectId) ?? firstProject;
-    const saved = await window.bjornsveenDesktop?.saveProject({
-      filePath: saveAs ? undefined : desktopFilePath || undefined,
-      name: project.name,
-      code,
-    });
-    if (!saved) return;
-    setDesktopFilePath(saved.filePath);
-    const next = projects.map((item) => item.id === activeProjectId ? { ...item, name: saved.name } : item);
-    setProjects(next);
-    saveLocal("bjornsveen-python-projects", JSON.stringify(next));
-    setShareStatus("Prosjektet er lagret som en vanlig .py-fil på Mac-en.");
+    try {
+      const saved = await window.bjornsveenDesktop?.saveProject({
+        filePath: saveAs ? undefined : desktopPaths.current.get(fileKey),
+        name: activeLocalFile.name.replace(/\.py$/i,""), code,
+      });
+      if (!saved) return;
+      desktopPaths.current.set(fileKey,saved.filePath);
+      setShareStatus("Lagret på Mac: "+saved.filePath);
+    } catch { setShareStatus("Filen kunne ikke lagres. Prøv «Lagre som» eller last ned en kopi."); }
   }
 
   async function importProject(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
+    event.target.value = "";
+    if(file.name.toLowerCase().endsWith(".skolepython")){
+      try {
+        if(file.size>MAX_PROJECT_BYTES) throw new Error("Prosjektfilen er større enn 25 MB.");
+        const {project,dataFiles:imported}=parseProject(await file.text());
+        stopExecution();
+        const next = [...projects,project];
+        setFileAreas(current=>({...current,["code:"+project.id]:imported}));
+        setProjects(next);setActiveProjectId(project.id);setCode(project.code);
+        saveLocal("bjornsveen-python-projects",JSON.stringify(next));
+        saveLocal("bjornsveen-python-active-project",project.id);
+        setOutput("Åpnet en kopi av prosjektet. Les gjennom filene før du velger Kjør kode.");
+      }catch(error){setShareStatus(error instanceof Error?error.message:"Kunne ikke åpne prosjektet.");}
+      return;
+    }
     const importedCode = await file.text();
+    stopExecution();
     const project = normalizeProject({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       name: safeProjectName(file.name.replace(/\.py$/i, "")),
@@ -1815,7 +1885,7 @@ export default function Home() {
     const next = [...projects, project];
     setProjects(next);
     setActiveProjectId(project.id);
-    setDesktopFilePath("");
+
     setCode(importedCode);
     setOutput("Python-filen er importert som et lokalt prosjekt.");
     setErrorCoach(null);
@@ -2214,7 +2284,7 @@ export default function Home() {
 
   async function executeCode(sourceCode: string, mode: "normal" | "selection" | "trace") {
     setLastSuccessfulCode(null);
-    setExecutedCode(code);
+    setDataChanged(false);clearAdvice();setExecutedCode(code);
     setResultTab(mode === "trace" ? "trace" : "output");
     setWorkspaceTab("result");
     setRunnerStatus("loading");
@@ -2238,7 +2308,7 @@ export default function Home() {
       if (workerRef.current !== worker) return;
       worker.terminate(); workerRef.current = null; executionRef.current = null;
       setRunnerStatus("error");
-      setOutput("Python ble ikke klar innen to minutter. Kontroller forbindelsen og prøv igjen.");
+      setLoadingPackages(false);setOutput("Python og bibliotekene ble ikke klare innen to minutter. Kontroller forbindelsen og prøv igjen.");
     }, 120000);
     executionRef.current = {
       code: sourceCode,
@@ -2254,10 +2324,15 @@ export default function Home() {
       if (workerRef.current !== worker) return;
       const data = event.data as { type: string; output?: string; error?: string; prompt?: string; index?: number; plots?: string[]; turtle?: TurtleDrawing | null; game?: SnakeGameConfig | null; variables?: PythonVariable[]; trace?: PythonTraceStep[] };
       if (data.type === "ready") {
+        setLoadingPackages(true);
+        setOutput("Laster biblioteker …");
+        worker.postMessage({ type: "run", ...executionRef.current });
+      }
+      if(data.type!=="ready") setLoadingPackages(false);
+      if(data.type==="executing"){
         executionStarted = true;
         setRunnerStatus("running");
-        setOutput(dataFiles.length ? `Kjører med ${dataFiles.length} datafil${dataFiles.length === 1 ? "" : "er"} …` : "Kjører …");
-        worker.postMessage({ type: "run", ...executionRef.current });
+        setOutput("Kjører koden din …");
         armExecutionTimeout(worker);
       }
 
@@ -2322,6 +2397,7 @@ export default function Home() {
       setRunnerStatus("error");
       setErrorCoach(null);
       setPythonVariables([]);
+      setLoadingPackages(false);
       const detail = event.message ? ` Teknisk detalj: ${event.message}` : "";
       setOutput(
         executionStarted
@@ -2335,20 +2411,17 @@ export default function Home() {
     };
   }
 
-  function checkAnswer() {
+  const dataWarning="Datafilen er endret. Kjør på nytt før du sjekker svaret.";
+  function checkAnswer(caseIndex:number) {
+    if(dataChanged){setFeedback(dataWarning);return;}
     if (!canAssess()) { setFeedback("Kjør hele den gjeldende koden uten feil først. Et gammelt resultat kan ikke vurderes."); return; }
-    const values = output.match(/-?\d+(?:[.,]\d+)?/g)?.map(x => Number(x.replace(",", "."))) ?? [];
-    const expected: Record<number, number[]> = {1:[560], 3:[3,6,9,12,15], 4:[16], 6:[1157.625]};
-    let message = "Kjøringen er ferdig. Kontroller kravene i oppgaven, prøv flere verdier og forklar løsningen. Dette er egenvurdering.";
-    if (expected[active.id]) {
-      const ok = expected[active.id].every(n=>values.some(value=>Math.abs(value-n)<0.011));
-      message = ok ? "Resultatet inneholder de forventede tallene. Det beviser ikke at programmet er generelt: prøv kontrolltilfellene og forklar beregningen." : `Resultatet stemmer ikke med tallene i oppgaven ennå. ${active.taskHint}`;
-    } else if (active.id === 2) message = /\boddetall\b/i.test(output) ? "Utskriften sier oddetall. Test også 0, 18 og −3, og forklar hvilken gren som velges." : "For 37 skal programmet velge oddetall. Undersøk divisjonsresten.";
-    else if (active.id === 5) message = "En simulering har ikke én eksakt fasit. Kontroller at både 1 og 2 telles, at andelen er mellom 0 og 1, og kjør flere ganger. Sammenlign med 1/3.";
+    if(controls[active.id]) { setFeedback(assessLesson(active.id,caseIndex,output)); return; }
+    let message = "Forklar det du ser og test et nytt tilfelle.";
+    if (active.id === 5) message = "En simulering har ikke én eksakt fasit. Kontroller at både 1 og 2 telles, at andelen er mellom 0 og 1, og kjør flere ganger. Sammenlign med 1/3.";
     else if (active.id === 7) message = turtleDrawing ? "Tegningen er laget. Tell åtte sider og kontroller 45° sving, lukking og like sidelengder. Dette vurderer du i figuren." : "Ingen Turtle-tegning ble laget. Undersøk importen og tegneløkken.";
     else if (active.id === 8) message = snakeGame ? "Spillet er klart. Test fart, farger og begge veggreglene; begrunn valgene dine." : "Ingen Snake-spillflate ble laget. Kontroller spill.start().";
     else if (active.id === 9) message = plotImages.length ? "Grafen er laget. Kontroller (0, 6), (2, 0) og (4, −6), aksetitler og utsnitt. En graf alene godkjenner ikke funksjonen." : "Ingen graf ble laget. Kontroller plt.show() og eventuelle feilmeldinger.";
-    else if (active.id === 10) message = /gjennomsnitt/i.test(output) && /varmest/i.test(output) ? "Begge resultatene er omtalt. Kontroller gjennomsnittet og varmeste dag mot selve CSV-dataene, og prøv et nytt datasett." : "Vis både gjennomsnittet og hvilken dag som var varmest. Kontroller kolonnenavn og tallkonvertering.";
+    else if (active.id === 10) message = "Sammenlign utskriften med filen du brukte: Hva er summen delt på antall målinger? Står den varmeste dagen på riktig rad? I den opprinnelige maalinger.csv er snittet 13 °C og torsdag varmest med 15 °C. Vurder selv om begge svarene er med, uansett hvilke ord du har valgt.";
     setFeedback(message);
   }
 
@@ -2363,7 +2436,7 @@ export default function Home() {
   const hasTask = view === "learn" || pygameView || !!(challengeView && activeChallenge) || !!(examTrainingView && activeExamTask);
   const directory = curriculumView || (challengeView && !activeChallenge) || (examTrainingView && !activeExamTask);
   return (
-    <main className={`studio ${focusMode ? "is-focused" : ""}`}>
+    <main className={`studio ${focusMode ? "is-focused" : ""} ${projector?"projector":""}`} style={{"--lesson-width":lessonWidth+"px"} as CSSProperties}>
       <a className="skip-link" href={`#${editorId}`} onClick={()=>focusEditor()}>Til koden</a>
       <header className="studio-header">
         <a className="studio-brand" href="#code" onClick={e=>{e.preventDefault();choosePlayground();}} aria-label="Skolepython – åpne kode"><img src="./brand/kodeormen-256.png" width="34" height="34" alt=""/><span>Skolepython<small>Fra Bjørnsveen</small></span></a>
@@ -2373,55 +2446,60 @@ export default function Home() {
           <a href="#challenge" aria-current={challengeView||examTrainingView?"page":undefined} onClick={e=>{e.preventDefault();chooseChallenges();}}>Øv</a>
           <a href="#teacher" aria-current={curriculumView?"page":undefined} onClick={e=>{e.preventDefault();chooseCurriculum();}}>Lærer</a>
         </nav>
-        <div className="header-actions"><button onClick={openTutorials}>Tutorials</button><button onClick={()=>openHelp()} aria-expanded={helpOpen}>? Hjelp</button><details className="menu" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false;}}><summary aria-label="Appmeny">•••</summary><div><button onClick={()=>setFeedbackDialogOpen(true)}>Gi tilbakemelding</button><button onClick={()=>window.print()}>Skriv ut hefte</button><button onClick={()=>setFocusMode(!focusMode)}>{focusMode?"Avslutt fokusvisning":"Fokusvisning"}</button><small>Skolepython 0.17.1 · Arbeid lagres på denne enheten.</small></div></details></div>
+        <div className="header-actions"><button onClick={openTutorials}>Lag et program</button><button onClick={()=>openHelp()} aria-expanded={helpOpen}>? Hjelp</button><details className="menu" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false;}}><summary aria-label="Appmeny">•••</summary><div><button aria-pressed={projector} onClick={()=>setProjector(!projector)}>{projector?"Avslutt storskjerm":"Storskjerm"}</button><button onClick={()=>setFeedbackDialogOpen(true)}>Gi tilbakemelding</button><button onClick={()=>printBook(false)}>Skriv ut elevhefte</button><button onClick={()=>printBook(true)}>Skriv ut lærerhefte</button><button onClick={()=>setFocusMode(!focusMode)}>{focusMode?"Avslutt fokusvisning":"Fokusvisning"}</button><small>Skolepython {__SKOLEPYTHON_BUILD__} · Arbeid lagres på denne enheten.</small></div></details></div>
       </header>
       {!directory && <div className="workspace-context">
         {playground ? <><label>Prosjekt<select aria-label="Åpent prosjekt" value={activeProjectId} onChange={e=>{stopExecution();selectProject(e.target.value);}}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><button onClick={createProject}>+ Nytt prosjekt</button></> : view==="learn" ? <label>Modul<select aria-label="Velg modul" value={activeId} onChange={e=>chooseModule(modules.find(m=>m.id===Number(e.target.value))!)}>{learningOrder.map(id=>{const m=modules.find(m=>m.id===id)!;return <option key={id} value={id}>{completed.includes(id)?"✓ ":""}{id}. {m.shortTitle}</option>})}</select></label> : <strong>{pygameView ? "Pygame · Fang mynten" : activeChallenge?.title || activeExamTask?.title}</strong>}
-        <div className="context-end"><label>Miljø<select aria-label="Python-miljø" value={pygameView?"pygame":"python"} onChange={e=>e.target.value==="pygame"?choosePygame():choosePlayground()}><option value="python">Python</option><option value="pygame">Pygame</option></select></label><span className="save-state" role="status">{saveNotice || "✓ Lagret lokalt"}</span></div>
+        <div className="context-end"><label>Miljø<select aria-label="Python-miljø" value={pygameView?"pygame":"python"} onChange={e=>e.target.value==="pygame"?choosePygame():choosePlayground()}><option value="python">Python</option><option value="pygame">Pygame</option></select></label><span className={`save-state${saveNotice.startsWith("Ikke")?" not-saved":""}`} role="status">{saveNotice || "✓ Lagret lokalt"}</span></div>
       </div>}
       {directory ? <>
-        {curriculumView ? <Suspense fallback={<p>Laster lærerveiledning …</p>}><TeacherView onModule={id=>chooseModule(modules.find(m=>m.id===id)!)} /></Suspense> : <section className="directory"><header><small>LES · BYGG · FORKLAR</small><h1>{examTrainingView?"Eksamenstrening":"Utfordringer"}</h1><p>{examTrainingView?"Egenproduserte øvingsoppgaver med kodeforståelse og matematisk forklaring.":"Velg et oppdrag. Ta ett hint om gangen, og test ideen din i Python."}</p><div className="button-row"><button aria-pressed={challengeView} onClick={chooseChallenges}>Utfordringer</button><button aria-pressed={examTrainingView} onClick={chooseExamTraining}>Eksamenstrening</button><label>Nivå<select aria-label="Filtrer nivå" value={examTrainingView?examLevel:challengeDifficulty} onChange={e=>examTrainingView?setExamLevel(e.target.value as ExamLevel):setChallengeDifficulty(e.target.value as ChallengeDifficulty)}>{(examTrainingView?examLevels:challengeDifficulties).map(level=><option key={level}>{level}</option>)}</select></label></div></header><div className="directory-grid">{examTrainingView ? filteredExamTasks.map(t=><button className="task-card" key={t.id} onClick={()=>openExamTask(t)}><small>{t.level} · {t.estimatedMinutes} min {completedExamTasks.includes(t.id)?"· ✓ Fullført":""}</small><h2>{t.title}</h2><p>{t.shortDescription}</p><span>Åpne oppgaven →</span></button>) : filteredChallenges.map(t=><button className="task-card" key={t.id} onClick={()=>openChallenge(t)}><small>{t.difficulty} · {t.estimatedMinutes} min {completedChallenges.includes(t.id)?"· ✓ Fullført":""}</small><h2>{t.title}</h2><p>{t.teaser}</p><span>Åpne utfordringen →</span></button>)}</div></section>}
+        {curriculumView ? <Suspense fallback={<p>Laster lærerveiledning …</p>}><TeacherView onPrint={printBook} onModule={id=>chooseModule(modules.find(m=>m.id===id)!)} /></Suspense> : <section className="directory"><header><small>LES · BYGG · FORKLAR</small><h1>{examTrainingView?"Eksamenstrening":"Utfordringer"}</h1><p>{examTrainingView?"Egenproduserte øvingsoppgaver med kodeforståelse og matematisk forklaring.":"Velg et oppdrag. Ta ett hint om gangen, og test ideen din i Python."}</p><div className="button-row"><button aria-pressed={challengeView} onClick={chooseChallenges}>Utfordringer</button><button aria-pressed={examTrainingView} onClick={chooseExamTraining}>Eksamenstrening</button><label>Nivå<select aria-label="Filtrer nivå" value={examTrainingView?examLevel:challengeDifficulty} onChange={e=>examTrainingView?setExamLevel(e.target.value as ExamLevel):setChallengeDifficulty(e.target.value as ChallengeDifficulty)}>{(examTrainingView?examLevels:challengeDifficulties).map(level=><option key={level}>{level}</option>)}</select></label></div></header><div className="directory-grid">{examTrainingView ? filteredExamTasks.map(t=><button className="task-card" key={t.id} onClick={()=>openExamTask(t)}><small>{t.level} · {t.estimatedMinutes} min {completedExamTasks.includes(t.id)?"· ✓ Fullført":""}</small><h2>{t.title}</h2><p>{t.shortDescription}</p><span>Åpne oppgaven →</span></button>) : filteredChallenges.map(t=><button className="task-card" key={t.id} onClick={()=>openChallenge(t)}><small>{t.difficulty} · {t.estimatedMinutes} min {completedChallenges.includes(t.id)?"· ✓ Fullført":""}</small><h2>{t.title}</h2><p>{t.teaser}</p><span>Åpne utfordringen →</span></button>)}</div></section>}
         {helpOpen&&<div className="directory-help"><Suspense fallback={<p>Laster hjelp …</p>}><HelpPanel initialQuery={helpQuery} initialTopic={helpTopic} onTopic={setHelpAddress} onClose={closeHelp} onInsert={insertHelpExample} onExample={newHelpExample} onTutorialTry={tryTutorial} onTutorialExample={newTutorialProject}/></Suspense></div>}
       </> : <>
         <nav className="workspace-tabs" aria-label="Vis arbeidsfelt">{hasTask&&<button aria-pressed={workspaceTab==="lesson"} onClick={()=>setWorkspaceTab("lesson")}>Oppgave</button>}<button aria-pressed={workspaceTab==="code"} onClick={()=>focusEditor()}>Kode</button><button aria-pressed={workspaceTab==="result"} onClick={()=>setWorkspaceTab("result")}>Resultat{runnerStatus==="error"?" !":""}</button><button aria-pressed={workspaceTab==="help"} onClick={()=>openHelp()}>Hjelp</button></nav>
         <div className={`studio-workspace ${hasTask?"with-lesson":""} ${helpOpen?"with-help":""} tab-${workspaceTab}`} style={{"--editor-share":`${editorShare}%`} as CSSProperties} ref={workbenchRef}>
-          {view==="learn" && <LessonPanel key={active.id} module={active} step={lessonStep} onStep={setLessonStep} onTry={replaceWithUndo} onCheck={checkAnswer} onComplete={completeModule} completed={completed.includes(active.id)} feedback={feedback} onHelp={openHelp} onPygame={choosePygame}/>}
-          {challengeView&&activeChallenge&&<PracticePanel key={activeChallenge.id} challenge={activeChallenge} onTry={replaceWithUndo} onCheck={()=>checkChallengeAttempt(activeChallenge)} onComplete={()=>markChallengeComplete(activeChallenge)} completed={completedChallenges.includes(activeChallenge.id)} feedback={challengeCheckFeedback} onBack={chooseChallenges}/>}
-          {examTrainingView&&activeExamTask&&<PracticePanel key={activeExamTask.id} exam={activeExamTask} onTry={replaceWithUndo} onCheck={()=>checkExamAttempt(activeExamTask)} onComplete={()=>markExamTaskComplete(activeExamTask)} completed={completedExamTasks.includes(activeExamTask.id)} feedback={examCheckFeedback} onBack={chooseExamTraining}/>}
+          {view==="learn" && <LessonPanel key={active.id} module={active} step={lessonStep} onStep={setLessonStep} onTry={tryLessonExample}
+            onAnswer={()=>switchLabTab("answer")} code={code} fresh={canAssess()} output={output}
+            onResetCheck={()=>setFeedback("")}
+            onPractice={(id,exam)=>{if(exam){const t=examTasks.find(t=>t.id===id);if(t)openExamTask(t);}else{const t=pythonChallenges.find(t=>t.id===id);if(t)openChallenge(t);}}} onCheck={checkAnswer} onComplete={completeModule} completed={completed.includes(active.id)} feedback={feedback} onHelp={openHelp} onPygame={choosePygame}/>}
+          {challengeView&&activeChallenge&&<PracticePanel key={activeChallenge.id} challenge={activeChallenge} onTry={replaceWithUndo} onCheck={(i)=>checkChallengeAttempt(activeChallenge,i)} onComplete={()=>markChallengeComplete(activeChallenge)} completed={completedChallenges.includes(activeChallenge.id)} feedback={challengeCheckFeedback} onBack={chooseChallenges}/>}
+          {examTrainingView&&activeExamTask&&<PracticePanel key={activeExamTask.id} exam={activeExamTask} onTry={replaceWithUndo} onCheck={(i)=>checkExamAttempt(activeExamTask,i)} onComplete={()=>markExamTaskComplete(activeExamTask)} completed={completedExamTasks.includes(activeExamTask.id)} feedback={examCheckFeedback} onBack={chooseExamTraining}/>}
           {pygameView&&<aside className="lesson-panel"><div className="lesson-title"><small>PYGAME-KURSET · 6 STEG</small><h1>Fang mynten</h1><label>Velg steg<select value={selectedPygameTutorialId} onChange={e=>setSelectedPygameTutorialId(e.target.value)}>{pygameTutorials.map(t=><option key={t.id} value={t.id}>{t.step}. {t.shortTitle}{completedPygameTutorials.includes(t.id)?" ✓":""}</option>)}</select></label></div><div className="lesson-body"><h2>{activePygameTutorial.title}</h2><p>{activePygameTutorial.goal}</p><p>{activePygameTutorial.explanation}</p><h3>Nytt i dette steget</h3>{activePygameTutorial.newIdeas.map(t=><div className="small-example" key={t.code}><code>{t.code}</code><p>{t.explanation}</p></div>)}<button className="primary" onClick={()=>replaceWithUndo(activePygameTutorial.code)}>Prøv steg {activePygameTutorial.step}</button><details><summary>Se hele programmet</summary><pre><code>{activePygameTutorial.code}</code></pre></details><h3>Observer og forklar</h3><ol>{activePygameTutorial.observe.map(t=><li key={t}>{t}</li>)}</ol><h3>Prøv en endring</h3><ul>{activePygameTutorial.experiments.map(t=><li key={t}>{t}</li>)}</ul><button onClick={()=>completePygameTutorial(activePygameTutorial)}>Jeg har testet og forklart</button></div></aside>}
           <div className="coding-area">
             <section className="editor-panel studio-editor" aria-label="Kodeflate">
-              <div className="workspace-toolbar"><div className="run-actions"><button className="run-button" onClick={pygameView?runPygame:runCode} disabled={pygameView?pygameStatus==="running":runnerBusy||!code.trim()}><span aria-hidden="true">▶</span>{pygameView?pygameStatus==="running"?"Spillet kjører":"Start spillet":runButtonLabel}</button>{(runnerBusy||pygameView)&&<button className="stop-button" onClick={pygameView?stopPygame:stopExecution}>■ Stopp</button>}<small className="shortcut">Ctrl/⌘ Enter</small></div><div className="editor-actions"><button onClick={()=>openHelp()} aria-expanded={helpOpen}>? Hjelp</button><button onClick={()=>setFocusMode(!focusMode)} aria-pressed={focusMode}>{focusMode?"Tilbake":"Fokus"}</button><details className="menu tools-menu" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false;}}><summary>Flere verktøy</summary><div>
+              <div className="workspace-toolbar"><div className="run-actions"><button className="run-button" onClick={pygameView?runPygame:runCode} disabled={pygameView?pygameStatus==="running":runnerBusy||!code.trim()}><span aria-hidden="true">▶</span>{pygameView?pygameStatus==="running"?"Spillet kjører":"Start spillet":runButtonLabel}</button>{(runnerBusy||pygameView)&&<button className="stop-button" onClick={pygameView?stopPygame:stopExecution}>■ Stopp</button>}<small className="shortcut">Ctrl/⌘ Enter</small></div><div className="editor-actions">{focusMode&&<button onClick={()=>openHelp()} aria-expanded={helpOpen}>? Hjelp</button>}<button onClick={()=>setFocusMode(!focusMode)} aria-pressed={focusMode}>{focusMode?"Tilbake":"Fokus"}</button><details className="menu tools-menu" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false;}}><summary>Flere verktøy</summary><div>
                 {!pygameView&&<><button onClick={runSelectedCode} disabled={runnerBusy||!editorSelection.selected.trim()}>Kjør markert</button><button onClick={runTrace} disabled={runnerBusy||!code.trim()}>Følg stegvis</button></>}
                 <label>Kodestørrelse<span className="button-row"><button aria-label="Mindre kodetekst" onClick={()=>changeEditorFontSize(-2)}>A−</button><output>{editorFontSize} px</output><button aria-label="Større kodetekst" onClick={()=>changeEditorFontSize(2)}>A+</button></span></label>
+                {hasTask&&<label className="panel-slider">Bredde på oppgaven · {lessonWidth} px<input type="range" min="340" max="540" step="10" value={lessonWidth} onChange={e=>{const width=Number(e.target.value);setLessonWidth(width);saveLocal("skolepython-panel", String(width));}}/></label>}
+                <button aria-pressed={projector} onClick={()=>setProjector(!projector)}>{projector?"Avslutt storskjerm":"Storskjerm"}</button>
                 <label>Plass til kode<input aria-label="Plass til kode" type="range" min="40" max="75" value={editorShare} onChange={e=>setEditorShare(Number(e.target.value))}/></label>
                 <button onClick={pygameView?downloadPygameCode:downloadProject}>Last ned .py</button>
-                {!pygameView&&<><button onClick={copyCodeAsText}>Kopier kode + svar</button><button onClick={()=>copyCodeAsImage(activeLocalFile.name)}>Bilde av kode + svar</button></>}
+                {!pygameView&&<button disabled={resultIsStale||runnerBusy} onClick={()=>copyCodeAsImage(activeLocalFile.name)}>Bilde av kode + svar</button>}
                 <button onClick={restorePreviousDraft}>Gjenopprett forrige utkast</button><button onClick={()=>replaceWithUndo("")}>Tøm kodefeltet</button>
               </div></details></div></div>
-              <div className="file-strip"><button onClick={()=>copyPlainText(pygameView?pygameCode:code,"Koden er kopiert.")}>Kopier kode</button>{!pygameView&&<button onClick={copyCodeAsText}>Kopier kode + svar</button>}<strong>{pygameView?"pygame-spill.py":playground?activeLocalFile.name:"verksted.py"}</strong>{view==="learn"&&<div className="lab-tabs" aria-label="Arbeidsmåte"><button aria-pressed={labTab==="practice"} onClick={()=>{stopExecution();switchLabTab("practice");}}>Skriv selv</button><button aria-pressed={labTab==="solution"} onClick={()=>{stopExecution();switchLabTab("solution");}}>Fasit</button></div>}{!pygameView&&<button onClick={()=>setFilesOpen(!filesOpen)} aria-expanded={filesOpen}>Filer {dataFiles.length?`(${dataFiles.length})`:""}</button>}</div>
-              {filesOpen&&!pygameView&&<div className="workspace-files">{playground&&<><div className="project-file-tabs" aria-label="Python-filer i prosjektet">{activeLocalProject.files!.map(f=><button key={f.id} aria-pressed={f.id===activeLocalProject.activeFileId} onClick={()=>{stopExecution();selectProjectFile(f.id);}}>{f.name}</button>)}<button onClick={createProjectFile}>+ Ny fil</button></div><div className="button-row"><button onClick={renameProject}>Gi prosjekt nytt navn</button><button onClick={renameProjectFile}>Gi fil nytt navn</button><label className="file-upload">Importer .py<input type="file" accept=".py" onChange={importProject}/></label><button onClick={deleteProjectFile}>Slett åpen fil</button><button onClick={deleteProject}>Slett prosjekt</button>{window.bjornsveenDesktop&&<><button onClick={openDesktopProject}>Åpne fra Mac</button><button onClick={()=>void saveDesktopProject()}>Lagre på Mac</button></>}</div></>}{dataFileShelf()}<p className="muted">Datafiler lagres sammen med arbeidsområdet. Python-filer som programmet selv oppretter, finnes bare i den kjøringen.</p></div>}
+              <div className="file-strip"><button onClick={()=>copyPlainText(pygameView?pygameCode:code,"Koden er kopiert.")}>Kopier kode</button>{!pygameView&&<button disabled={resultIsStale||runnerBusy} onClick={copyCodeAsText}>Kopier kode + svar</button>}<strong>{pygameView?"pygame-spill.py":playground?activeLocalFile.name:"verksted.py"}</strong>{view==="learn"&&<div className="lab-tabs" aria-label="Arbeidsmåte"><button aria-pressed={labTab==="practice"} onClick={()=>{switchLabTab("practice");}}>Skriv selv</button><button aria-pressed={labTab==="solution"} onClick={()=>{switchLabTab("solution");}}>Eksempelkode</button>{lessonPath[active.id]&&<button aria-pressed={labTab==="answer"} onClick={()=>switchLabTab("answer")}>Løsningsforslag</button>}</div>}{!pygameView&&<button onClick={()=>setFilesOpen(!filesOpen)} aria-expanded={filesOpen}>Filer {dataFiles.length?`(${dataFiles.length})`:""}</button>}</div>
+              {filesOpen&&!pygameView&&<div className="workspace-files">{playground&&<><div className="project-file-tabs" aria-label="Python-filer i prosjektet">{activeLocalProject.files!.map(f=><button key={f.id} aria-pressed={f.id===activeLocalProject.activeFileId} onClick={()=>{stopExecution();selectProjectFile(f.id);}}>{f.name}</button>)}<button onClick={createProjectFile}>+ Ny fil</button></div><div className="button-row"><button onClick={renameProject}>Gi prosjekt nytt navn</button><button onClick={renameProjectFile}>Gi fil nytt navn</button><label className="file-upload">Importer .py eller prosjekt<input type="file" accept=".py,.skolepython" onChange={importProject}/></label><button onClick={downloadArchive}>Last ned hele prosjektet</button><button onClick={deleteProjectFile}>Slett åpen fil</button><button onClick={deleteProject}>Slett prosjekt</button>{window.bjornsveenDesktop&&<><button onClick={openDesktopProject}>Åpne fra Mac</button><button onClick={()=>void saveDesktopProject()}>Lagre på Mac</button><button onClick={()=>void saveDesktopProject(true)}>Lagre som …</button><small>{desktopPaths.current.get(fileKey) || "Velg lagringssted ved første lagring"}</small></>}</div></>}{dataFileShelf()}<p className="muted">Datafiler lagres sammen med arbeidsområdet. Python-filer som programmet selv oppretter, finnes bare i den kjøringen.</p></div>}
               {undoCode!==null&&<div className="undo-notice" role="status">Koden er byttet. Forrige utkast er bevart.<button onClick={undoReplacement}>Angre byttet</button></div>}
               <label htmlFor={editorId} className="sr-only">{pygameView?"Skriv Pygame-kode":"Skriv Python-kode"}</label>
-              <PythonEditor historyKey={`${areaKey}:${playground?activeLocalFile.id:"main"}`} histories={editorHistories.current} offlineRuntime={!!window.bjornsveenDesktop} traceLine={!pygameView&&executedCode===code&&resultTab==="trace"?traceSteps[Math.min(traceIndex,traceSteps.length-1)]?.line:undefined} id={editorId} value={pygameView?pygameCode:code} onChange={pygameView?updatePygameCode:updateCode} describedBy="studio-editor-help" fontSize={editorFontSize} errorLine={executedCode===code?errorCoach?.lineNumber:undefined} onSelectionChange={(start,end,selected)=>setEditorSelection({start,end,selected})}/>
+              <PythonEditor historyKey={`${areaKey}:${playground?activeLocalFile.id:"main"}`} histories={editorHistories.current} offlineRuntime={!!window.bjornsveenDesktop} traceLine={!pygameView&&!resultIsStale&&executedCode===code&&resultTab==="trace"?traceSteps[Math.min(traceIndex,traceSteps.length-1)]?.line:undefined} id={editorId} value={pygameView?pygameCode:code} onChange={pygameView?updatePygameCode:updateCode} describedBy="studio-editor-help" fontSize={projector?Math.max(24,editorFontSize):editorFontSize} errorLine={!resultIsStale&&executedCode===code?errorCoach?.lineNumber:undefined} onSelectionChange={(start,end,selected)=>setEditorSelection({start,end,selected})}/>
               <div id="studio-editor-help" className="studio-editor-footer"><span>{pygameView?"Klikk i spillflaten for å bruke piltastene.":"Python kjører lokalt på enheten din."}</span><span>Tab: innrykk · Esc, så Tab: gå videre</span></div>
             </section>
             <section className={`output-panel studio-output ${resultIsStale?"is-stale":""}`} aria-label="Resultat">
-              <header><h2>{pygameView?"Spillflate":"Resultat"}</h2><button onClick={()=>copyPlainText(pygameView?pygameConsole:output,"Resultatteksten er kopiert.")}>Kopier resultat</button><span role="status">{pygameView?pygameStatus==="running"?"● Kjører":"Pygame":runnerBusy?runButtonLabel:runnerStatus==="error"?"! Stoppet":executedCode!==null?"✓ Ferdig":"Klar"}</span></header>
+              <header><h2>{pygameView?"Spillflate":"Resultat"}</h2><button disabled={!pygameView&&resultIsStale} onClick={()=>copyPlainText(pygameView?pygameConsole:output,"Resultatteksten er kopiert.")}>Kopier resultat</button><span role="status">{pygameView?pygameStatus==="running"?"● Kjører":"Pygame":runnerBusy?runButtonLabel:resultIsStale?"↻ Kjør på nytt":runnerStatus==="error"?"! Stoppet":executedCode!==null?"✓ Ferdig":"Klar"}</span></header>
               {!pygameView&&<nav className="result-tabs" aria-label="Resultatverktøy"><button aria-pressed={resultTab==="output"} onClick={()=>setResultTab("output")}>Utskrift og grafikk</button><button aria-pressed={resultTab==="variables"} onClick={()=>setResultTab("variables")}>Variabler</button><button aria-pressed={resultTab==="trace"} onClick={()=>setResultTab("trace")}>Steg</button></nav>}
               <div className="result-scroll">
                 {pygameView ? <><div className="pygame-frame-wrap"><iframe key={pygameFrameKey} ref={pygameFrameRef} src="./pygame-runner.html" title="Pygame-spillflate" allow="autoplay" /></div><button onClick={savePygameImage}>Lagre bilde</button><pre className="pygame-console" aria-live="polite">{pygameConsole}</pre></> : <>
-                  {resultIsStale&&<p className="stale-result-notice" role="status"><strong>Koden er endret.</strong> Dette er resultatet fra forrige kjøring. Kjør på nytt før du vurderer svaret.</p>}
-                  {resultTab==="output"&&<>{errorCoach?errorCoachPanel():<pre className="console-output" aria-live="polite">{output}</pre>}{pythonInputRequest && <form className="console-input" aria-label="Svar til Python" onSubmit={submitPythonInput}>
+                  {resultIsStale&&<p className="stale-result-notice" role="status">{dataChanged?dataWarning:"Koden er endret. Dette er resultatet fra forrige kjøring. Kjør på nytt før du vurderer svaret."}</p>}
+                  {resultTab==="output"&&<>{errorCoach&&!resultIsStale?errorCoachPanel():<pre className="console-output" aria-live="polite">{output}</pre>}{pythonInputRequest && <form className="console-input" aria-label="Svar til Python" onSubmit={submitPythonInput}>
                     <label htmlFor="python-input-answer" className="console-input-prompt">{pythonInputRequest.prompt}</label>
                     <div className="console-input-row">
                       <input ref={inputAnswerRef} id="python-input-answer" aria-label="Svaret ditt" aria-describedby="python-input-hint" value={pythonInputValue} onChange={event=>setPythonInputValue(event.target.value)} onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();event.stopPropagation();cancelPythonInput();}}} autoComplete="off" spellCheck={false}/>
                       <button type="submit">Send svar ↵</button><button type="button" disabled={!pythonInputValue} onClick={()=>copyPlainText(pythonInputValue,"Svaret er kopiert.")}>Kopier svar</button>
                     </div>
                     <div className="console-input-actions"><small id="python-input-hint">Enter sender svaret. Programmet venter på deg.</small><button type="button" onClick={cancelPythonInput}>Stopp programmet</button></div>
-                  </form>}{plotGallery()}</>}
-                  {resultTab==="variables"&&(pythonVariables.length?variableInspector():<p className="empty-result">Kjør koden for å se variablene. Verdiene gjelder siste kjøring.</p>)}
-                  {resultTab==="trace"&&(traceSteps.length?tracePlayer():<div className="empty-result"><h3>Forutsi neste steg</h3><p>Kjør en gjennomgang, og følg hvordan verdiene endres foran hver linje.</p><button onClick={runTrace} disabled={runnerBusy||!code.trim()}>Følg stegvis</button></div>)}
+                  </form>}{!resultIsStale&&plotGallery()}</>}
+                  {resultTab==="variables"&&!resultIsStale&&(pythonVariables.length?variableInspector():<p className="empty-result">Kjør koden for å se variablene. Verdiene gjelder siste kjøring.</p>)}
+                  {resultTab==="trace"&&!resultIsStale&&(traceSteps.length?tracePlayer():<div className="empty-result"><h3>Forutsi neste steg</h3><p>Kjør en gjennomgang, og følg hvordan verdiene endres foran hver linje.</p><button onClick={runTrace} disabled={runnerBusy||!code.trim()}>Følg stegvis</button></div>)}
                 </>}
               </div>
             </section>
@@ -2430,7 +2508,8 @@ export default function Home() {
         </div>
       </>}
       {shareStatus&&<div className="studio-status" role="status">{shareStatus}<button aria-label="Lukk status" onClick={()=>setShareStatus("")}>×</button></div>}
-      <CoursePrint/>
+      {saveNotice.startsWith("Ikke lagret")&&<div className="save-warning" role="alert">{saveNotice}</div>}
+      <CoursePrint teacher={teacherPrint}/>
       {turtleExpanded && turtleDrawing && (
         <div ref={turtleDialogRef} className="plot-modal turtle-modal" role="dialog" aria-modal="true" aria-label="Turtle-tegning i stor visning" onClick={() => setTurtleExpanded(false)} tabIndex={-1}>
           <div className="plot-modal-card turtle-modal-card" onClick={(event) => event.stopPropagation()}>

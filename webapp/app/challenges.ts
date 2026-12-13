@@ -1,4 +1,4 @@
-import { pythonCodeOnly } from "./lib/pythonSource.ts";
+import { cases, assessPractice, type PracticeCase, type Method } from "./lib/practiceAssessment.ts";
 export const challengeDifficulties = ["Alle", "Enkel", "Middels", "Utfordrende"] as const;
 export type ChallengeDifficulty = (typeof challengeDifficulties)[number];
 
@@ -9,14 +9,6 @@ export type ChallengeHint = {
   code?: string;
 };
 
-export type ChallengeCheck = {
-  label: string;
-  codeIncludes?: string[];
-  codeIncludesAny?: string[];
-  codeExcludes?: string[];
-  outputIncludes?: string[];
-  outputIncludesAny?: string[];
-};
 
 export type PythonChallenge = {
   id: string;
@@ -32,7 +24,7 @@ export type PythonChallenge = {
   concepts: string[];
   beforeQuestions: string[];
   successCriteria: string[];
-  testCases: { change: string; expect: string }[];
+  testCases: PracticeCase[];
   hints: ChallengeHint[];
   scaffold: string;
   solutionCode: string;
@@ -40,30 +32,11 @@ export type PythonChallenge = {
   reflection: string[];
   extension: string;
   shortcut?: { title: string; body: string; code: string };
-  checks: ChallengeCheck[];
+  method: Method;
 };
 
-export function evaluateChallengeAttempt(challenge: PythonChallenge, code: string, output: string) {
-  const executableCode = pythonCodeOnly(code);
-  const compactCode = executableCode.toLocaleLowerCase("nb").replace(/\s+/g, "");
-  const normalizedOutput = output.toLocaleLowerCase("nb");
-  const hasCodePart = (part: string) => compactCode.includes(part.toLocaleLowerCase("nb").replace(/\s+/g, ""));
-
-  const results = challenge.checks.map((check) => {
-    const codeAllPass = !check.codeIncludes || check.codeIncludes.every(hasCodePart);
-    const codeAnyPass = !check.codeIncludesAny || check.codeIncludesAny.some(hasCodePart);
-    const codeExcludesPass = !check.codeExcludes || check.codeExcludes.every((part) => !hasCodePart(part));
-    const outputAllPass = !check.outputIncludes || check.outputIncludes.every((part) => normalizedOutput.includes(part.toLocaleLowerCase("nb")));
-    const outputAnyPass = !check.outputIncludesAny || check.outputIncludesAny.some((part) => normalizedOutput.includes(part.toLocaleLowerCase("nb")));
-    return `${codeAllPass && codeAnyPass && codeExcludesPass && outputAllPass && outputAnyPass ? "✓" : "○"} ${check.label}`;
-  });
-
-  if (results.every((result) => result.startsWith("✓"))) {
-    results.push("△ Dette er veiledende spor, ikke en godkjenning. Kjør testtilfellene og forklar løsningen.");
-  } else {
-    results.push("○ Sjekken leter bare etter noen synlige spor. En annen løsning kan fortsatt være riktig – sammenlign resultatet med kravene i oppgaven.");
-  }
-  return results;
+export function evaluateChallengeAttempt(task: PythonChallenge, code: string, output: string, caseIndex = 0) {
+  return assessPractice(task.testCases[caseIndex], task.method, code, output, task.reflection[0]);
 }
 
 export const pythonChallenges: PythonChallenge[] = [
@@ -81,7 +54,11 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["variabler", "+", "print", "f-tekst"],
     beforeQuestions: ["Hvilke to verdier må Python kjenne?", "Hva bør variabelen som lagrer svaret hete?", "Hvilken del av utskriften er tekst, og hvilken del er en verdi?"],
     successCriteria: ["pris og frakt er lagret i hver sin variabel", "summen regnes ut med variabelnavn", "svaret inneholder både forklarende tekst og kr"],
-    testCases: [{ change: "pris = 599 og frakt = 49", expect: "Totalprisen er 648 kr." }, { change: "pris = 80 og frakt = 20", expect: "Totalprisen er 100 kr." }],
+    testCases: [
+      cases.amount("pris = 599 og frakt = 49", 648, "kr"),
+      cases.amount("pris = 80 og frakt = 20", 100, "kr"),
+      cases.amount("pris = 599 og frakt = 0", 599, "kr"),
+    ],
     hints: [
       { label: "Lite dytt", title: "Start med navnelapper", body: "Lag først én variabel for hver verdi. Les en tildeling fra høyre: Tallet lagres under navnet til venstre." },
       { label: "Byggekloss", title: "En ny variabel kan lagre regnestykket", body: "Python kan hente verdiene gjennom navnene og lagre summen under et tredje navn.", code: "total = pris + frakt" },
@@ -93,7 +70,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["Python lagrer først de to verdiene.", "Høyresiden pris + frakt regnes ut før svaret lagres i total.", "F-teksten bytter {total} ut med 648."],
     reflection: ["Hvorfor er total = pris + frakt lettere å endre enn total = 599 + 49?", "Hva skjer hvis frakt får verdien 0?"],
     extension: "Legg til variabelen rabatt = 50 og trekk rabatten fra totalen før svaret skrives ut.",
-    checks: [{ label: "Programmet legger sammen verdier i kode", codeIncludes: ["+", "print("] }, { label: "Resultatet forklarer at totalprisen er 648 kr", outputIncludes: ["total", "648", "kr"] }],
+    method: { description: "addisjon med variabler og utskrift", signs: [/[\p{L}_]\w*\s*\+\s*[\p{L}_]|\bsum\s*\(/u, /\bprint\s*\(/] },
   },
   {
     id: "discount",
@@ -109,7 +86,12 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["desimaltall", "prosent", "parentes", "f-tekst"],
     beforeQuestions: ["Hva er 25 % skrevet som desimaltall?", "Hvis 25 % fjernes, hvor mange prosent beholdes?", "Hvorfor kan hele prisen representeres med tallet 1?"],
     successCriteria: ["25 % er skrevet som 0.25", "programmet regner ut delen som beholdes", "svaret viser 600 kr uten .0"],
-    testCases: [{ change: "pris = 800 og rabatt = 0.25", expect: "600 kr" }, { change: "pris = 500 og rabatt = 0.10", expect: "450 kr" }],
+    testCases: [
+      cases.amount("pris = 800 og rabatt = 0.25", 600, "kr"),
+      cases.amount("pris = 500 og rabatt = 0.10", 450, "kr"),
+      cases.amount("pris = 800 og rabatt = 0", 800, "kr"),
+      cases.amount("pris = 800 og rabatt = 0.50", 400, "kr"),
+    ],
     hints: [
       { label: "Lite dytt", title: "Fra prosent til desimaltall", body: "25 % betyr 25 av 100. I Python skrives det 0.25 med punktum." },
       { label: "Byggekloss", title: "Finn delen som er igjen", body: "1 betyr hele den gamle prisen, altså 100 %. Når rabatten trekkes fra 1, står delen kunden skal betale igjen.", code: "1 - rabatt" },
@@ -121,7 +103,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["1 representerer 100 % av den gamle prisen.", "1 - 0.25 blir 0.75, altså 75 %.", "800 * 0.75 blir 600.", ":.0f endrer bare hvordan tallet vises."],
     reflection: ["Hvorfor blir det feil å skrive pris * rabatt hvis vi vil finne den nye prisen?", "Hvordan ville du regnet ut selve rabattbeløpet?"],
     extension: "Skriv både «Du sparer 200 kr» og «Den nye prisen er 600 kr».",
-    checks: [{ label: "Koden beregner prisen – flere prosentmetoder godtas", codeIncludesAny: ["1 - rabatt", "0.75", "pris - pris *", "- rabattbelop", "75 / 100", "* 0.25"] }, { label: "Resultatet viser ny pris som 600 kr", outputIncludes: ["600", "kr"] }],
+    method: { description: "prosentregning med multiplikasjon og fratrekk eller vekstfaktor", signs: [/\*/, /-|0\.75\b|75\s*\/\s*100\b/] },
   },
   {
     id: "even-odd",
@@ -137,7 +119,7 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["%", "==", "if", "else"],
     beforeQuestions: ["Hva er alltid sant om resten når et partall deles på 2?", "Hva er forskjellen på = og ==?", "Hvilke to mulige veier trenger programmet?"],
     successCriteria: ["divisjonsrest brukes", "sammenligning gjøres med ==", "både partall og oddetall håndteres"],
-    testCases: [{ change: "tall = 14", expect: "14 er et partall" }, { change: "tall = 9", expect: "9 er et oddetall" }],
+    testCases: [cases.parity(14), cases.parity(9), cases.parity(0), cases.parity(-3), cases.parity(-4)],
     hints: [
       { label: "Lite dytt", title: "Undersøk resten", body: "% gir resten etter en divisjon. Prøv å skrive ut 14 % 2 og 9 % 2." },
       { label: "Byggekloss", title: "Lag et sant/usant-spørsmål", body: "Et tall er partall når resten etter deling på 2 er lik 0.", code: "tall % 2 == 0" },
@@ -149,7 +131,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["tall % 2 finner divisjonsresten.", "== 0 spør om resten er null.", "if-grenen velges ved True; ellers velges else."],
     reflection: ["Hvorfor trenger ikke else et eget spørsmål?", "Hva skjer med negative heltall? Test -3 og -4."],
     extension: "Utvid programmet slik at det også forteller om tallet er positivt, negativt eller null.",
-    checks: [{ label: "Koden bruker et vilkår og undersøker rest ved deling på 2", codeIncludes: ["if", "% 2"] }, { label: "Resultatet forteller at 14 er et partall", outputIncludes: ["14", "partall"] }],
+    method: { description: "vilkår og divisjonsrest ved deling på 2", signs: [/\bif\b/, /%\s*2\b/] },
   },
   {
     id: "input-age",
@@ -165,7 +147,7 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["input", "int", "variabler", "print"],
     beforeQuestions: ["Hvilken datatype gir input alltid?", "Hvorfor kan ikke teksten \"14\" legges sammen med tallet 5?", "Hvilke tre deler har programmet: inndata, behandling og utdata?"],
     successCriteria: ["input brukes minst to ganger", "alderen gjøres om med int", "5 legges til alderen", "utskriften bruker både navn og den nye alderen"],
-    testCases: [{ change: "navn: Ada, alder: 14", expect: "Ada er 19 år om fem år" }, { change: "navn: Amir, alder: 16", expect: "Amir er 21 år om fem år" }],
+    testCases: [cases.age("Ada", 14), cases.age("Amir", 16), cases.age("Bo", 0)],
     hints: [
       { label: "Lite dytt", title: "Hent tekst først", body: "input viser et spørsmål og lagrer det brukeren skriver. Navn skal forbli tekst." },
       { label: "Byggekloss", title: "Gjør alder om til et tall", body: "int kan ligge rundt input. Python spør først og gjør deretter svaret om til et heltall.", code: "alder = int(input(\"Hvor gammel er du? \"))" },
@@ -177,7 +159,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["Første input lagrer tekst i navn.", "Andre input gir også tekst, men int gjør den om til et heltall.", "Python kan nå legge 5 til alderen.", "print setter sammen tekst og verdier til en personlig beskjed."],
     reflection: ["Hva ville skjedd uten int?", "Hvordan kan programmet spørre hvor mange år fram i tid brukeren vil undersøke?"],
     extension: "Hent også antall år fram i tid med input, i stedet for å bruke den faste verdien 5.",
-    checks: [{ label: "Programmet spør etter minst to opplysninger", codeIncludes: ["input("] }, { label: "Alderen gjøres om til et heltall og brukes i regning", codeIncludes: ["int(", "+ 5"] }, { label: "Resultatet er en forståelig setning om framtidig alder", outputIncludes: ["år", "om fem"] }],
+    method: { description: "to spørsmål, heltall og fem år i tillegg", signs: [/\binput\s*\([\s\S]*\binput\s*\(/, /\bint\s*\(/, /\+\s*5\b|\b5\s*\+/] },
   },
   {
     id: "hypotenuse",
@@ -193,7 +175,7 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["Pytagoras", "**", "variabler", "avrunding"],
     beforeQuestions: ["Hvilken side er hypotenusen?", "Hva sier a² + b² = c²?", "Hvordan kan kvadratroten skrives som en potens?"],
     successCriteria: ["begge katetene opphøyes i andre", "summen får kvadratrot", "svaret viser 5 cm"],
-    testCases: [{ change: "a = 3 og b = 4", expect: "5.0 cm" }, { change: "a = 5 og b = 12", expect: "13.0 cm" }],
+    testCases: [cases.amount("a = 3 og b = 4", 5, "cm"), cases.amount("a = 5 og b = 12", 13, "cm")],
     hints: [
       { label: "Lite dytt", title: "Finn først c²", body: "Pytagoras sier at kvadratet av hypotenusen er summen av kvadratene av katetene." },
       { label: "Byggekloss", title: "Potens i Python", body: "Python bruker to stjerner til potens.", code: "c_i_andre = a ** 2 + b ** 2" },
@@ -206,7 +188,7 @@ export const pythonChallenges: PythonChallenge[] = [
     reflection: ["Hvorfor finner vi c² før vi finner c?", "Hvorfor er c alltid den lengste siden i en rettvinklet trekant?"],
     extension: "Gjør om programmet slik at hypotenusen og én katet er kjent, mens den andre kateten skal finnes.",
     shortcut: { title: "Senere: math.sqrt", body: "Når logikken er forstått, kan math.sqrt uttrykke «kvadratrot» direkte. Matematikken er den samme.", code: "import math\nc = math.sqrt(a ** 2 + b ** 2)" },
-    checks: [{ label: "Koden legger sammen kvadratene av katetene", codeIncludes: ["+"], codeIncludesAny: ["** 2", "* a", "* b"] }, { label: "Koden finner en kvadratrot", codeIncludesAny: ["** 0.5", "sqrt(", "pow("] }, { label: "Resultatet viser hypotenusen som 5 cm", outputIncludes: ["5", "cm"] }],
+    method: { description: "sum og kvadratrot eller hypotenusfunksjon", signs: [/\+|\bhypot\s*\(/, /\b(sqrt|hypot|pow)\s*\(|\*\*\s*(?:0?\.5|\(1\s*\/\s*2\))/] },
   },
   {
     id: "multiplication-table",
@@ -222,7 +204,7 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["for", "range", "*", "f-tekst"],
     beforeQuestions: ["Hvilke tall skal forandre seg i hver runde?", "Hvilket tall er det samme hver gang?", "Hva må stoppverdien i range være for at 10 skal bli med?"],
     successCriteria: ["en for-løkke brukes", "range gir tallene 1 til 10", "hver utskrift viser regnestykke og svar"],
-    testCases: [{ change: "gangen = 5", expect: "10 · 5 = 50" }, { change: "gangen = 7", expect: "10 · 7 = 70" }],
+    testCases: [cases.table(5), cases.table(7)],
     hints: [
       { label: "Lite dytt", title: "Finn det som gjentas", body: "I hver runde trenger du ett nytt tall, mens variabelen gangen kan være den samme." },
       { label: "Byggekloss", title: "Tallene 1 til 10", body: "Stoppverdien i range er ikke med.", code: "range(1, 11)" },
@@ -234,7 +216,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["range(1, 11) gir 1 til og med 10.", "tall får én ny verdi i hver runde.", "Den innrykkede beregningen og utskriften gjentas ti ganger."],
     reflection: ["Hvorfor må stoppverdien være 11?", "Hvilken enkelt verdi endrer du for å lage sjugangen?"],
     extension: "Lag en dobbel løkke som skriver gangetabellene fra 1 til 10.",
-    checks: [{ label: "Programmet lager tabellen med en løkke", codeIncludesAny: ["for", "while"] }, { label: "Utskriften kommer fram til 10 · 5 = 50", outputIncludes: ["10", "5", "50"] }],
+    method: { description: "en for-løkke og multiplikasjon", signs: [/\bfor\b/, /\*/] },
   },
   {
     id: "ticket-price",
@@ -250,7 +232,7 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["if", "elif", "else", "grenser"],
     beforeQuestions: ["Hvilke tre aldersområder finnes?", "Kan én alder passe i to områder samtidig?", "Hvilken grense bør undersøkes først?"],
     successCriteria: ["alle tre grupper håndteres", "12 og 18 havner i riktig gruppe", "programmet skriver både alder og pris"],
-    testCases: [{ change: "alder = 10", expect: "60 kr" }, { change: "alder = 12", expect: "90 kr" }, { change: "alder = 18", expect: "140 kr" }],
+    testCases: [15, 10, 12, 18, 11, 17].map(cases.ticket),
     hints: [
       { label: "Lite dytt", title: "Start nederst eller øverst", body: "Hvis du først spør om alder < 12, er alle som kommer til neste gren allerede minst 12." },
       { label: "Byggekloss", title: "Den første grensen", body: "Barn-grenen kan undersøkes med ett enkelt vilkår.", code: "if alder < 12:" },
@@ -262,7 +244,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["Første gren tar alle aldre under 12.", "De som når elif, er allerede minst 12; alder < 18 tar derfor 12–17.", "else tar 18 år og eldre.", "Utskriften kan stå etter valget fordi pris er laget i alle tre grener."],
     reflection: ["Hvorfor holder det å skrive elif alder < 18?", "Hva skjer med en negativ alder, og bør programmet håndtere det?"],
     extension: "Legg til en kontroll som gir en tydelig feilmelding hvis alder er mindre enn 0.",
-    checks: [{ label: "Koden har vilkår og en vei for den siste aldersgruppen", codeIncludes: ["if", "else"] }, { label: "Startverdien 15 gir ungdomsprisen 90 kr", outputIncludes: ["90", "kr"] }],
+    method: { description: "vilkår for ulike aldersgrupper", signs: [/\bif\b/, /\belif\b|\belse\b/, /[<>]/] },
   },
 
   {
@@ -279,7 +261,7 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["input", "float", "Pytagoras", "==", "if/else"],
     beforeQuestions: ["Hvilken side må være hypotenusen?", "Hvilke to uttrykk skal sammenlignes?", "Hva må være sant for en rettvinklet trekant?"],
     successCriteria: ["tre tydelige spørsmål henter sidene", "svarene gjøres om til tall", "den lengste siden behandles som hypotenus", "a² + b² sammenlignes med c²", "begge mulige svar finnes"],
-    testCases: [{ change: "skriv 3, 4 og 5 i svarvinduene", expect: "rettvinklet" }, { change: "skriv 5, 6 og 7 i svarvinduene", expect: "ikke rettvinklet" }],
+    testCases: [cases.triangle("Skriv 3, 4 og 5", true), cases.triangle("Skriv 5, 6 og 7", false)],
     hints: [
       { label: "Lite dytt", title: "Hent én side om gangen", body: "input gir tekst. Bruk float rundt input slik at både heltall og desimaltall kan brukes i regningen.", code: "a = float(input(\"Skriv første katet: \"))" },
       { label: "Byggekloss", title: "Lag hver side av likheten", body: "Regn ut venstresiden og høyresiden hver for seg. Da kan de skrives ut og undersøkes.", code: "kateter_i_andre = a ** 2 + b ** 2\nhypotenus_i_andre = c ** 2" },
@@ -292,7 +274,7 @@ export const pythonChallenges: PythonChallenge[] = [
     reflection: ["Hvorfor må den lengste siden stå alene på høyresiden?", "Hvordan kan programmet finne den lengste siden selv?"],
     extension: "La sidene ligge i en liste, sorter listen og bruk de to første som kateter og den siste som hypotenus.",
     shortcut: { title: "Mer robust med sortering", body: "Når grunnlogikken er forstått, kan sortering sikre at den lengste siden blir c uansett rekkefølge.", code: "sider = sorted([5, 13, 12])\na, b, c = sider" },
-    checks: [{ label: "Programmet henter sidelengder fra brukeren", codeIncludes: ["input("], codeIncludesAny: ["float(", "int("] }, { label: "Koden sammenligner kvadrerte sidelengder", codeIncludes: ["if", "=="], codeIncludesAny: ["** 2", "* a", "* b", "* c"] }, { label: "Programmet avgjør om trekanten er rettvinklet", outputIncludes: ["rettvinklet"] }],
+    method: { description: "inndata, tallkonvertering og sammenligning av sidene", signs: [/\binput\s*\(/, /\b(float|int)\s*\(/, /==|isclose\s*\(|[<>]/, /\*|\b(hypot|pow)\s*\(/] },
   },
   {
     id: "missing-leg",
@@ -308,7 +290,11 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["omforme formel", "minus", "kvadratrot", "mellomsteg"],
     beforeQuestions: ["Start med a² + b² = c². Hva blir b² alene?", "Hvorfor må c være større enn a?", "Hvilket regnesteg tar oss fra b² til b?"],
     successCriteria: ["formelen er riktig omformet", "kvadratroten tas etter subtraksjonen", "svaret viser 12 cm"],
-    testCases: [{ change: "a = 5 og c = 13", expect: "12 cm" }, { change: "a = 6 og c = 10", expect: "8 cm" }],
+    testCases: [
+      cases.amount("a = 5 og c = 13", 12, "cm"),
+      cases.amount("a = 6 og c = 10", 8, "cm"),
+      cases.manual("a = 5 og c = 4", "Ingen gyldig trekant. Forklar hvorfor hypotenusen må være lengst."),
+    ],
     hints: [
       { label: "Lite dytt", title: "Flytt a²", body: "Trekk a² fra begge sider av a² + b² = c². Da står b² alene." },
       { label: "Byggekloss", title: "Den omformede formelen", body: "Kvadratet av den ukjente kateten er hypotenusens kvadrat minus den kjente katetens kvadrat.", code: "b_i_andre = c ** 2 - a ** 2" },
@@ -320,7 +306,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["b² = c² - a².", "13² - 5² blir 169 - 25 = 144.", "Kvadratroten av 144 er 12."],
     reflection: ["Hvorfor er det minus i denne formelen, men pluss når hypotenusen finnes?", "Hva skjer hvis a er større enn c, og hva forteller det om målene?"],
     extension: "Legg inn en kontroll som gir en forklaring hvis den oppgitte kateten er like lang eller lengre enn hypotenusen.",
-    checks: [{ label: "Koden trekker ett kvadrat fra et annet", codeIncludes: ["-"], codeIncludesAny: ["** 2", "* c", "* a"] }, { label: "Koden finner kvadratroten", codeIncludesAny: ["** 0.5", "sqrt(", "pow("] }, { label: "Resultatet viser den ukjente kateten som 12 cm", outputIncludes: ["12", "cm"] }],
+    method: { description: "subtraksjon og kvadratrot", signs: [/-/, /\b(sqrt|pow)\s*\(|\*\*\s*(?:0?\.5|\(1\s*\/\s*2\))/] },
   },
   {
     id: "largest-without-max",
@@ -336,7 +322,7 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["liste", "for", "if", "oppdatere variabel"],
     beforeQuestions: ["Hva kan være vårt første «største så langt»?", "Når skal denne verdien byttes ut?", "Hva må løkken sammenligne i hver runde?"],
     successCriteria: ["max() brukes ikke", "en variabel husker største verdi så langt", "alle listeverdiene undersøkes"],
-    testCases: [{ change: "[7, 12, 4, 19, 8]", expect: "19" }, { change: "[-8, -2, -15]", expect: "-2" }],
+    testCases: [cases.amount("[7, 12, 4, 19, 8]", 19), cases.amount("[-8, -2, -15]", -2), cases.amount("[-2, -2]", -2)],
     hints: [
       { label: "Lite dytt", title: "Start med en virkelig verdi", body: "La største være den første verdien i listen. Da virker programmet også når alle tall er negative." },
       { label: "Byggekloss", title: "Husk første verdi", body: "Indeks 0 er den første plassen.", code: "storste = tall[0]" },
@@ -349,7 +335,7 @@ export const pythonChallenges: PythonChallenge[] = [
     reflection: ["Hvorfor er storste = 0 en dårlig start hvis alle tall er negative?", "Hvordan ville du endret programmet for å finne det minste tallet?"],
     extension: "Finn både minste og største verdi i den samme løkken uten min() eller max().",
     shortcut: { title: "Senere: innebygd max", body: "Når du forstår søkelogikken, er max(tall) den tydelige og effektive løsningen i vanlig kode.", code: "storste = max(tall)" },
-    checks: [{ label: "Koden går gjennom listen og sammenligner verdier", codeIncludes: ["for", ">"], codeExcludes: ["max("] }, { label: "Resultatet finner 19", outputIncludes: ["19"] }],
+    method: { description: "løkke og sammenligning uten max()", signs: [/\b(for|while)\b/, /[<>]/], avoid: /\bmax\s*\(/ },
   },
   {
     id: "average-analysis",
@@ -365,7 +351,7 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["liste", "sum", "len", "løkke", "teller"],
     beforeQuestions: ["Hvordan regnes gjennomsnitt?", "Hva må være kjent før vi kan sammenligne hver måling?", "Hvordan kan en teller økes hver gang et vilkår er sant?"],
     successCriteria: ["gjennomsnittet beregnes fra listen", "hver måling sammenlignes med gjennomsnittet", "telleren starter på 0 og økes riktig"],
-    testCases: [{ change: "[12, 15, 11, 18, 14]", expect: "Gjennomsnitt 14.0 og 2 over" }],
+    testCases: [cases.average([12, 15, 11, 18, 14]), cases.average([2, 2, 2])],
     hints: [
       { label: "Lite dytt", title: "Finn referansen først", body: "Gjennomsnittet er summen av alle målingene delt på antallet målinger." },
       { label: "Byggekloss", title: "Python kan summere og telle", body: "sum gir totalsummen, og len gir antall listeverdier.", code: "gjennomsnitt = sum(maallinger) / len(maallinger)" },
@@ -377,7 +363,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["Summen 70 deles på 5 og gir 14.", "Telleren begynner på 0.", "15 og 18 er større enn 14, så telleren økes to ganger."],
     reflection: ["Hvorfor må gjennomsnittet beregnes før løkken?", "Hva er forskjellen på høyere enn og høyere enn eller lik gjennomsnittet?"],
     extension: "Lag en ny liste som inneholder bare målingene over gjennomsnittet.",
-    checks: [{ label: "Koden beregner gjennomsnitt fra målingene", codeIncludesAny: ["sum(", "for", "mean("] }, { label: "Koden sammenligner målinger med gjennomsnittet", codeIncludesAny: [">", "filter("] }, { label: "Resultatet viser gjennomsnitt 14 og 2 målinger over", outputIncludes: ["14", "2"] }],
+    method: { description: "gjennomsnittsberegning og sammenligning", signs: [/\b(mean|sum)\s*\(|\//, /[<>]/] },
   },
   {
     id: "count-vowels",
@@ -393,7 +379,7 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["tekst", "for", "in", "teller"],
     beforeQuestions: ["Hva får en for-løkke når den går gjennom en tekst?", "Hvordan kan alle vokalene samles i én tekst?", "Hva skal gjøre at telleren øker?"],
     successCriteria: ["teksten gås gjennom tegn for tegn", "in brukes til å undersøke vokalene", "store og små bokstaver håndteres"],
-    testCases: [{ change: "Programmering er gøy", expect: "7 vokaler" }, { change: "PYTHON", expect: "1 vokal" }],
+    testCases: ["Programmering er gøy", "PYTHON", "ÆØÅ", "str"].map(cases.vowels),
     hints: [
       { label: "Lite dytt", title: "En tekst kan være samlingen", body: "for bokstav in tekst gir bokstav ett tegn om gangen." },
       { label: "Byggekloss", title: "Samle vokalene", body: "Du kan undersøke om en bokstav finnes i en tekst som inneholder alle vokalene.", code: "vokaler = \"aeiouyæøå\"" },
@@ -405,7 +391,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["lower lager en sammenlignbar tekst med små bokstaver.", "Løkken gir ett tegn om gangen.", "in blir True når tegnet finnes i vokalteksten.", "Telleren økes bare ved slike treff."],
     reflection: ["Hvorfor er mellomrom og punktum uproblematiske?", "Er y alltid en vokal på norsk? Hvordan kan oppgaven tilpasses en annen regel?"],
     extension: "Lag en ordbok som teller hvor mange ganger hver vokal forekommer.",
-    checks: [{ label: "Koden går gjennom teksten og undersøker medlemskap", codeIncludes: ["for", " in "] }, { label: "Resultatet viser 7 vokaler", outputIncludes: ["7", "vokal"] }],
+    method: { description: "løkke og medlemskapstest", signs: [/\bfor\b[\s\S]*\bin\b[\s\S]*\bin\b/] },
   },
   {
     id: "turtle-polygon",
@@ -421,7 +407,11 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["Turtle", "360°", "for-løkke", "variabler"],
     beforeQuestions: ["Hvor mange grader snur Turtle til sammen rundt hele figuren?", "Hvordan finner du dreievinkelen for n like sider?", "Hvilke kommandoer må gjentas?"],
     successCriteria: ["dreievinkelen regnes fra antall sider", "forward og left/right ligger i løkken", "figuren lukker seg for flere sideantall"],
-    testCases: [{ change: "antall_sider = 3", expect: "en lukket trekant" }, { change: "antall_sider = 8", expect: "en lukket åttekant" }],
+    testCases: [
+      cases.manual("antall_sider = 5", "En lukket femkant. Kontroller at hver sving er 72°."),
+      cases.manual("antall_sider = 3", "En lukket trekant. Kontroller at hver sving er 120°."),
+      cases.manual("antall_sider = 8", "En lukket åttekant. Kontroller at hver sving er 45°."),
+    ],
     hints: [
       { label: "Lite dytt", title: "En hel omdreining", body: "Når figuren er ferdig, har Turtle snudd til sammen 360 grader." },
       { label: "Byggekloss", title: "Finn vinkelen", body: "Fordel 360 grader likt på antallet sider.", code: "vinkel = 360 / antall_sider" },
@@ -433,7 +423,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["For en femkant blir vinkelen 360 / 5 = 72°.", "Løkken kjører fem ganger.", "Hver runde tegner én side og snur 72°.", "Fem svinger blir til sammen 360°, så figuren lukker seg."],
     reflection: ["Hva skjer med vinkelen når antall sider øker?", "Når begynner figuren å ligne en sirkel?"],
     extension: "Tegn mangekanter med 3 til 10 sider ved siden av hverandre. Bruk penup, goto og pendown til å flytte uten strek.",
-    checks: [{ label: "Dreievinkelen bygger på en hel omdreining på 360°", codeIncludes: ["360", "/"] }, { label: "Turtle tegner og svinger i en løkke", codeIncludes: ["for", "forward"], codeIncludesAny: ["left(", "right("] }],
+    method: { description: "en hel omdreining delt på antall sider, løkke, strek og sving", signs: [/\b360\s*\//, /\b(for|while)\b/, /\b(forward|fd)\s*\(/, /\b(left|right|lt|rt)\s*\(/] },
   },
 
   {
@@ -450,7 +440,13 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["and", "elif", "sortering", "Pytagoras", "validering"],
     beforeQuestions: ["Hva må være sant om summen av de to korteste sidene?", "Hvilken klassifisering bør gjøres først?", "Hvordan kan sortering hjelpe Pytagoras-kontrollen?"],
     successCriteria: ["ugyldige trekanter stoppes først", "alle tre sidetyper kan identifiseres", "rettvinklethet undersøkes med sorterte sider"],
-    testCases: [{ change: "5, 5, 5", expect: "likesidet, ikke rettvinklet" }, { change: "5, 12, 13", expect: "uliksidet og rettvinklet" }, { change: "2, 3, 8", expect: "ikke en gyldig trekant" }],
+    testCases: [
+      cases.triangle("5, 12, 13", true, "uliksidet"),
+      cases.triangle("5, 5, 5", false, "likesidet"),
+      cases.triangle("2, 3, 8", null),
+      cases.triangle("2, 3, 5", null),
+      cases.triangle("3, 3, 4", false, "likebeint"),
+    ],
     hints: [
       { label: "Lite dytt", title: "Gyldighet før type", body: "Sorter sidene. Da holder det å undersøke om de to korteste til sammen er lengre enn den lengste." },
       { label: "Byggekloss", title: "Gi sidene faste roller", body: "Etter sortering kan listen pakkes ut fra kortest til lengst.", code: "a, b, c = sorted([side1, side2, side3])" },
@@ -462,7 +458,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["Sortering gjør c til den lengste siden.", "a + b <= c avslører ugyldige sider før videre arbeid.", "Likheter mellom sidene bestemmer sidetypen.", "Pytagoras bestemmer rettvinklethet uavhengig av sidetypen."],
     reflection: ["Hvorfor bør ugyldige trekanter stoppes først?", "Kan en rettvinklet trekant være likebeint? Finn et eksempel eller forklar hvorfor ikke."],
     extension: "Bruk omtrent-lik sammenligning med en liten toleranse slik at desimaltall som 1, 1 og 1.414 også kan undersøkes.",
-    checks: [{ label: "Koden sorterer sidene og kontrollerer trekantulikheten", codeIncludesAny: ["sorted(", ".sort("], codeIncludes: ["+"] }, { label: "Koden har flere veier for klassifiseringen", codeIncludes: ["if", "else"] }, { label: "Startverdiene beskrives som uliksidet og rettvinklet", outputIncludes: ["uliksidet", "rettvinklet"] }],
+    method: { description: "sortering og vilkår for sidene", signs: [/\b(sort|sorted)\s*\(/, /\bif\b/, /\+/, /[<>]/] },
   },
   {
     id: "prime-number",
@@ -478,7 +474,7 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["for", "%", "boolsk variabel", "break"],
     beforeQuestions: ["Hvilke to divisorer har alle primtall?", "Hva viser at et tall ikke er primtall?", "Hvorfor trenger vi ikke prøve divisoren 1?"],
     successCriteria: ["tall under 2 håndteres", "mulige divisorer testes med %", "søket stopper når en divisor finnes"],
-    testCases: [{ change: "tall = 97", expect: "primtall" }, { change: "tall = 91", expect: "ikke primtall; 7 er divisor" }, { change: "tall = 1", expect: "ikke primtall" }],
+    testCases: [cases.prime(97), cases.prime(91, 7), cases.prime(1), cases.prime(2), cases.prime(49, 7)],
     hints: [
       { label: "Lite dytt", title: "Let etter motbevis", body: "Det holder å finne én divisor mellom 2 og tallet - 1 for å bevise at tallet ikke er et primtall." },
       { label: "Byggekloss", title: "Test delelighet", body: "Hvis divisjonsresten er 0, går divisoren opp i tallet.", code: "tall % divisor == 0" },
@@ -490,7 +486,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["97 er ikke under 2, så søket starter.", "Ingen divisor fra 2 til 96 gir rest 0.", "er_primtall forblir derfor True.", "For 91 ville divisor 7 gitt rest 0 og stoppet løkken."],
     reflection: ["Hvorfor er det nok å finne én divisor?", "Hvor langt må vi egentlig lete før alle mulige faktorpar er undersøkt?"],
     extension: "Gjør søket mer effektivt ved å prøve divisorer bare til og med kvadratroten av tallet.",
-    checks: [{ label: "Koden leter etter en divisor med løkke og divisjonsrest", codeIncludes: ["for", "%"] }, { label: "Resultatet forteller at 97 er et primtall", outputIncludes: ["97", "primtall"] }],
+    method: { description: "løkke og divisjonsrest for å finne en divisor", signs: [/\b(for|while)\b/, /%/] },
   },
   {
     id: "growth-threshold",
@@ -506,7 +502,7 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["while", "vekstfaktor", "teller", ">="],
     beforeQuestions: ["Hva er vekstfaktoren ved 8 % økning?", "Hvilket vilkår betyr at løkken skal fortsette?", "Hvilke to verdier må oppdateres hvert år?"],
     successCriteria: ["vekstfaktor 1.08 brukes", "saldo og år oppdateres i løkken", "løkken stopper ved første saldo på minst 1500"],
-    testCases: [{ change: "start 1000, vekst 8 %, grense 1500", expect: "år 6" }],
+    testCases: [cases.years("Start 1000, vekst 8 %, grense 1500", 6), cases.years("Start 1500, vekst 8 %, grense 1500", 0)],
     hints: [
       { label: "Lite dytt", title: "Vi kjenner ikke antall runder", body: "Derfor passer while bedre enn en for-løkke med et bestemt antall år." },
       { label: "Byggekloss", title: "Fortsett mens saldoen er for lav", body: "Løkken skal kjøre så lenge saldo ennå ikke har nådd grensen.", code: "while saldo < grense:" },
@@ -518,7 +514,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["Løkken starter fordi 1000 < 1500.", "Hver runde representerer ett år.", "Saldoen oppdateres før den testes på nytt.", "Etter seks runder er saldoen for første gang minst 1500."],
     reflection: ["Hvorfor bruker vilkåret < og ikke <=?", "Hva ville skjedd hvis linjen saldo *= vekstfaktor lå utenfor løkken?"],
     extension: "Legg til et årlig innskudd på 500 kr og undersøk om innskuddet skal legges til før eller etter rentene.",
-    checks: [{ label: "Koden bruker while og oppdaterer beløpet", codeIncludes: ["while", "*"] }, { label: "Årtelleren økes i programmet", codeIncludesAny: ["+= 1", "+ 1"] }, { label: "Resultatet finner 6 år", outputIncludes: ["6"] }],
+    method: { description: "while-løkke, vekst og årsteller", signs: [/\bwhile\b/, /\*/, /\+\s*=?\s*1\b/] },
   },
   {
     id: "dice-simulation",
@@ -534,7 +530,7 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["random", "for", "teller", "andel", "avvik"],
     beforeQuestions: ["Hva skjer i ett forsøk?", "Når skal telleren økes?", "Hvordan går vi fra antall treff til andel?"],
     successCriteria: ["begge terningene kastes i hver runde", "bare sum 7 telles", "andelen og avviket fra 1/6 beregnes"],
-    testCases: [{ change: "antall_forsok = 10000", expect: "en andel nær 16,7 %, men ikke nødvendigvis nøyaktig" }],
+    testCases: [cases.manual("10 000 forsøk", "Sammenlign andelen med 1/6. Den kan variere mellom kjøringer.")],
     hints: [
       { label: "Lite dytt", title: "Bygg ett forsøk først", body: "Få to randint-kall og summen til å virke før du lager løkken." },
       { label: "Byggekloss", title: "Én terning", body: "Begge grensene er med i randint.", code: "terning1 = random.randint(1, 6)" },
@@ -546,7 +542,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["Hvert forsøk lager to uavhengige kast.", "Telleren økes bare for de seks kombinasjonene som gir sum 7.", "Treff deles på 10 000 for å gi simulert andel.", "abs gjør avviket positivt uansett hvilken andel som er størst."],
     reflection: ["Hvorfor varierer resultatet fra kjøring til kjøring?", "Hva skjer vanligvis med avviket når antall forsøk økes?"],
     extension: "Tell alle mulige summer fra 2 til 12 i en liste eller ordbok, og tegn resultatet som et stolpediagram.",
-    checks: [{ label: "Terninger kastes på nytt i en løkke", codeIncludes: ["for", "randint"] }, { label: "Programmet undersøker om en sum er 7", codeIncludes: ["== 7"] }, { label: "Programmet regner ut en andel", codeIncludesAny: ["/", "mean("] }],
+    method: { description: "løkke, tilfeldige tall, test mot 7 og beregning av andel", signs: [/\b(for|while)\b/, /\b(randint|randrange|choice)\s*\(/, /==\s*7\b|\b7\s*==/, /\/|\bmean\s*\(/] },
   },
   {
     id: "caesar-cipher",
@@ -562,7 +558,12 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["tekst", "find", "%", "løkke", "bygge resultat"],
     beforeQuestions: ["Hvordan kan alfabetet lagres slik at hver bokstav har en indeks?", "Hva skal skje med z når den flyttes fram?", "Hvordan kan resultatteksten bygges én bokstav om gangen?"],
     successCriteria: ["hver bokstav behandles i en løkke", "% brukes til å gå rundt slutten av alfabetet", "tegn utenfor alfabetet beholdes"],
-    testCases: [{ change: "python, forskyvning 3", expect: "sbwkrq" }, { change: "xyz, forskyvning 3", expect: "abc" }, { change: "hei du", expect: "khl gx" }],
+    testCases: [
+      cases.cipher("python, forskyvning 3", "sbwkrq"),
+      cases.cipher("xyz, forskyvning 3", "abc"),
+      cases.cipher("hei du, forskyvning 3", "khl gx"),
+      cases.cipher("abc, forskyvning −1", "zab"),
+    ],
     hints: [
       { label: "Lite dytt", title: "Alfabet som oppslagstabell", body: "Lagre bokstavene i én tekst. Indeksen er bokstavens plassnummer." },
       { label: "Byggekloss", title: "Finn gammel plass", body: "find gir indeksen til bokstaven eller -1 hvis tegnet ikke finnes.", code: "gammel_indeks = alfabet.find(bokstav)" },
@@ -574,7 +575,7 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["p har indeks 15; 15 + 3 gir 18, som er s.", "Hver ny bokstav legges bakerst i resultatteksten.", "% 26 gjør at en indeks etter z begynner på a igjen.", "Mellomrom gir indeks -1 og beholdes uendret."],
     reflection: ["Hvorfor trenger vi % selv om eksemplet «python» ikke går forbi z?", "Hvordan kan samme program dekode teksten?"],
     extension: "Utvid alfabetet med æ, ø og å, og lag en funksjon som kan både kode og dekode med positiv eller negativ forskyvning.",
-    checks: [{ label: "Koden behandler teksten i en løkke", codeIncludes: ["for"] }, { label: "Modulo brukes for å gå tilbake til starten av alfabetet", codeIncludes: ["%"] }, { label: "Resultatet koder «python» som «sbwkrq»", outputIncludes: ["sbwkrq"] }],
+    method: { description: "løkke og divisjonsrest for å gå rundt alfabetet", signs: [/\b(for|while)\b/, /%/] },
   },
   {
     id: "turtle-spiral",
@@ -590,7 +591,11 @@ export const pythonChallenges: PythonChallenge[] = [
     concepts: ["Turtle", "akkumulering", "vinkel", "parametere", "SVG"],
     beforeQuestions: ["Hvilken verdi må endres i hver runde for at spiralen skal vokse?", "Hva skjer hvis vinkelen er nøyaktig 90°?", "Hvilke innstillinger bør stå som variabler øverst?"],
     successCriteria: ["mønsteret styres av tydelige variabler", "lengden oppdateres i løkken", "minst 80 streker tegnes uten kopiert kode"],
-    testCases: [{ change: "vinkel 90°", expect: "et firkantet spiralmønster" }, { change: "vinkel 91°", expect: "mønsteret roterer gradvis" }, { change: "vinkel 137°", expect: "et tett og annerledes stjernemønster" }],
+    testCases: [
+      cases.manual("Vinkel 91°", "Se etter et mønster som roterer gradvis."),
+      cases.manual("Vinkel 90°", "Se etter et firkantet spiralmønster."),
+      cases.manual("Vinkel 137°", "Se etter et tett stjernemønster."),
+    ],
     hints: [
       { label: "Lite dytt", title: "En tilstand som vokser", body: "Lag lengde før løkken. Etter hver strek kan lengde økes med variabelen vekst." },
       { label: "Byggekloss", title: "Oppdater lengden", body: "+= betyr «legg til og lagre den nye verdien».", code: "lengde += vekst" },
@@ -602,6 +607,6 @@ export const pythonChallenges: PythonChallenge[] = [
     solutionWalkthrough: ["Første strek er 5 enheter.", "Etter hver runde økes lengden med 2.", "91° er litt mer enn et firkanthjørne, så hele spiralen roterer gradvis.", "Variablene øverst gjør designet lett å utforske."],
     reflection: ["Hvorfor får 90° og 91° så forskjellig resultat?", "Hvilke kombinasjoner av vinkel og antall streker gir symmetri?"],
     extension: "Bruk en liste med farger, bytt farge i løkken og eksporter mønsteret fra Skaperverkstedet som SVG til vinylkutter eller laser.",
-    checks: [{ label: "Mønsteret tegnes med en løkke", codeIncludes: ["for", "forward"] }, { label: "Lengden oppdateres underveis", codeIncludesAny: ["+=", "= lengde +", "= startlengde +"] }, { label: "Turtle svinger mellom strekene", codeIncludesAny: ["left(", "right("] }],
+    method: { description: "en løkke med strek, sving og addisjon", signs: [/\b(for|while)\b/, /\b(forward|fd)\s*\(/, /\b(left|right|lt|rt)\s*\(/, /\+/] },
   },
 ];

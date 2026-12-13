@@ -1,4 +1,4 @@
-import { pythonCodeOnly } from "./lib/pythonSource.ts";
+import { cases, assessPractice, type PracticeCase, type Method } from "./lib/practiceAssessment.ts";
 export const examLevels = ["Alle", "Grunnleggende", "Sammensatt", "Utforskende"] as const;
 export type ExamLevel = (typeof examLevels)[number];
 
@@ -21,15 +21,6 @@ export type ExamHint = {
   code?: string;
 };
 
-export type ExamCheck = {
-  label: string;
-  kind?: "required" | "advice";
-  codeIncludes?: string[];
-  codeIncludesAny?: string[];
-  codeExcludes?: string[];
-  outputIncludes?: string[];
-  outputIncludesAny?: string[];
-};
 
 export type ExamTask = {
   id: string;
@@ -48,43 +39,17 @@ export type ExamTask = {
   codingMission: string;
   successCriteria: string[];
   starterCode: string;
-  testCases: { change: string; expect: string; why: string }[];
+  testCases: PracticeCase[];
   hints: ExamHint[];
   solutionCode: string;
   solutionNotes: string[];
   sensorTip: string;
   reflection: string;
-  checks: ExamCheck[];
+  method: Method;
 };
 
-export function evaluateExamAttempt(task: ExamTask, code: string, output: string) {
-  const executableCode = pythonCodeOnly(code);
-  const compactCode = executableCode.toLocaleLowerCase("nb").replace(/\s+/g, "");
-  const normalizedOutput = output.toLocaleLowerCase("nb");
-  const hasCodePart = (part: string) => compactCode.includes(part.toLocaleLowerCase("nb").replace(/\s+/g, ""));
-
-  const evaluated = task.checks.map((check) => {
-    const codeAllPass = !check.codeIncludes || check.codeIncludes.every(hasCodePart);
-    const codeAnyPass = !check.codeIncludesAny || check.codeIncludesAny.some(hasCodePart);
-    const codeExcludesPass = !check.codeExcludes || check.codeExcludes.every((part) => !hasCodePart(part));
-    const outputAllPass = !check.outputIncludes || check.outputIncludes.every((part) => normalizedOutput.includes(part.toLocaleLowerCase("nb")));
-    const outputAnyPass = !check.outputIncludesAny || check.outputIncludesAny.some((part) => normalizedOutput.includes(part.toLocaleLowerCase("nb")));
-    const passed = codeAllPass && codeAnyPass && codeExcludesPass && outputAllPass && outputAnyPass;
-    return { ...check, passed };
-  });
-
-  const results = evaluated.map((check) => `${check.passed ? "✓" : check.kind === "advice" ? "△" : "○"} ${check.label}`);
-  const requiredPassed = evaluated.filter((check) => check.kind !== "advice").every((check) => check.passed);
-  const missingAdvice = evaluated.some((check) => check.kind === "advice" && !check.passed);
-
-  if (requiredPassed) {
-    results.push(missingAdvice
-      ? "△ Sjekken fant de forventede sporene. Dette beviser ikke at oppgaven er løst. Test med nye verdier og forklar valgene."
-      : "△ Sjekken fant forventede spor. Prøv testtilfellene; forklar også hvorfor løsningen virker.");
-  } else {
-    results.push("○ Ett eller flere nødvendige krav mangler ennå. En annen framgangsmåte kan likevel være riktig – sammenlign resultatet med oppgaveteksten.");
-  }
-  return results;
+export function evaluateExamAttempt(task: ExamTask, code: string, output: string, caseIndex = 0) {
+  return assessPractice(task.testCases[caseIndex], task.method, code, output, task.reflection);
 }
 
 export const examTasks: ExamTask[] = [
@@ -131,8 +96,9 @@ export const examTasks: ExamTask[] = [
     successCriteria: ["rabattbeløpet regnes ut med pris og rabatt", "ny pris regnes ut med vekstfaktor", "begge svarene har forklarende tekst og kr"],
     starterCode: "pris = 1200\nrabatt = 0.30\n\n# Regn ut rabattbelop\n# Regn ut ny_pris\n\n# Skriv to forklarende svar",
     testCases: [
-      { change: "pris = 1200, rabatt = 0.30", expect: "Du sparer 360 kr og ny pris er 840 kr", why: "Dette er tallene fra oppgaven." },
-      { change: "pris = 500, rabatt = 0.20", expect: "Du sparer 100 kr og ny pris er 400 kr", why: "Nye tall avslører om programmet regner eller bare gjentar fasiten." },
+      cases.discount(1200, 30, "Dette er tallene fra oppgaven."),
+      cases.discount(500, 20, "Nye tall viser om regnestykket kan brukes på nytt."),
+      cases.discount(500, 0, "Uten rabatt skal kunden betale hele beløpet."),
     ],
     hints: [
       { title: "Skill mellom det som fjernes og det som beholdes", body: "Rabattbeløpet er rabatt-delen av prisen. Ny pris er delen som står igjen." },
@@ -143,7 +109,7 @@ export const examTasks: ExamTask[] = [
     solutionNotes: ["rabattbelop finner 30 % av den gamle prisen", "1 - rabatt finner andelen kunden skal betale", ":.0f viser kroner uten unødvendige desimaler"],
     sensorTip: "En sterk besvarelse viser både regningen og hva tallene betyr. Det er bedre å skrive «840 kr er prisen etter rabatt» enn bare «840».",
     reflection: "Hvorfor er programmet mer troverdig når du tester det med en annen pris og rabatt?",
-    checks: [{ label: "Koden beregner både det som trekkes fra og det som står igjen", codeIncludes: ["*"], codeIncludesAny: ["1 - rabatt", "0.70", "pris -", "- rabattbelop", "* 0.30"] }, { label: "Resultatet viser både 360 kr og 840 kr", outputIncludes: ["360", "840", "kr"] }, { label: "Forbedring: utskriften forklarer hva minst ett av beløpene betyr", kind: "advice", outputIncludesAny: ["spar", "rabatt", "ny pris", "prisen"] }],
+    method: { description: "multiplikasjon og fratrekk i rabattregningen", signs: [/\*/, /-/] },
   },
   {
     id: "taxi-linear-model",
@@ -187,11 +153,7 @@ export const examTasks: ExamTask[] = [
     codingMission: "Lag funksjonen taxi_pris(km). Bruk den til å skrive forståelige priser for 0 km, 5 km og 12 km.",
     successCriteria: ["funksjonen har parameteren km", "startpris og endring per kilometer er synlige", "minst tre avstander testes"],
     starterCode: "def taxi_pris(km):\n    # Regn ut og returner prisen\n    pass\n\n# Test funksjonen med 0, 5 og 12 km",
-    testCases: [
-      { change: "km = 0", expect: "85 kr", why: "Tester om startverdien er med." },
-      { change: "km = 5", expect: "170 kr", why: "85 + 17 · 5 = 170." },
-      { change: "km = 12", expect: "289 kr", why: "Et tredje punkt styrker dokumentasjonen av modellen." },
-    ],
+    testCases: [cases.taxi(0), cases.taxi(5), cases.taxi(12)],
     hints: [
       { title: "Skriv modellen med ord", body: "Totalpris = startpris + kilometerpris · antall kilometer." },
       { title: "La funksjonen levere en verdi", body: "return sender resultatet tilbake til stedet der funksjonen brukes.", code: "return 85 + 17 * km" },
@@ -201,7 +163,7 @@ export const examTasks: ExamTask[] = [
     solutionNotes: ["parameteren km kan få ulike verdier", "17 er endring per enhet", "85 er startverdien", "løkken dokumenterer tre testtilfeller"],
     sensorTip: "Forklar alltid hva stigningstallet og konstantleddet betyr i situasjonen – ikke bare hva symbolene heter.",
     reflection: "Når kan denne enkle modellen være mindre gyldig, for eksempel ved ventetid eller ulike takster?",
-    checks: [{ label: "En funksjon tar imot en kjørelengde og returnerer en pris", codeIncludes: ["def", "return"] }, { label: "Den lineære modellen bruker startpris 85 og 17 kr per kilometer", codeIncludes: ["85", "17", "*"] }, { label: "Resultatet viser prisene for alle tre testavstandene", outputIncludes: ["85", "170", "289"] }, { label: "Forbedring: utskriften har med km og kr", kind: "advice", outputIncludes: ["km", "kr"] }],
+    method: { description: "funksjon med returverdi, startpris og kilometerpris", signs: [/\bdef\b/, /\breturn\b/, /\b85\b/, /\b17\b/, /\*/] },
   },
   {
     id: "savings-growth",
@@ -246,8 +208,10 @@ export const examTasks: ExamTask[] = [
     successCriteria: ["vekstfaktoren er 1.04", "saldo og år oppdateres i løkken", "løkken stopper ved målet", "svaret forklares med tekst"],
     starterCode: "saldo = 12000\nrente = 0.04\nmal = 15000\nar = 0\n\n# Gjenta så lenge saldoen ikke har passert målet\n\n# Skriv år og saldo",
     testCases: [
-      { change: "start 12000, rente 4 %, mål 15000", expect: "år 6, omtrent 15183.83 kr", why: "Dette er hovedoppgaven." },
-      { change: "mål = 12400", expect: "år 1", why: "Tester at første oppdatering og årstelling skjer i riktig rekkefølge." },
+      cases.years("Start 12 000, rente 4 %, mål 15 000", 6, 15183.83),
+      cases.years("Start 12 000, rente 4 %, mål 12 400", 1, 12480),
+      cases.years("Start 12 000, rente 4 %, mål 12 000", 1, 12480),
+      cases.years("Start 12 000, rente 4 %, mål 11 999", 0, 12000),
     ],
     hints: [
       { title: "Formuler stoppgrensen", body: "Løkken skal fortsette mens saldoen er mindre enn eller lik målet." },
@@ -258,7 +222,7 @@ export const examTasks: ExamTask[] = [
     solutionNotes: ["saldo <= mal beskriver når programmet skal fortsette", "saldo *= 1.04 bruker den nye saldoen som grunnlag hvert år", "årstelleren følger samme antall oppdateringer som saldoen"],
     sensorTip: "Et svar med full uttelling forklarer at renten beregnes av en saldo som vokser. Det er derfor utviklingen er eksponentiell, ikke lineær.",
     reflection: "Modellen antar samme rente hvert år. Hvordan påvirker det hvor gyldig svaret er?",
-    checks: [{ label: "Programmet bruker while for å fortsette fram til målet", codeIncludes: ["while"] }, { label: "Saldo og år oppdateres i løkken", codeIncludes: ["*"], codeIncludesAny: ["+= 1", "+ 1"] }, { label: "Resultatet finner 6 år og omtrent 15 183,83 kr", outputIncludes: ["6", "15183"] }, { label: "Forbedring: målet ligger i en egen variabel og er lett å endre", kind: "advice", codeIncludesAny: ["mal =", "mål =", "grense ="] }],
+    method: { description: "while-løkke, vekst og årsteller", signs: [/\bwhile\b/, /\*/, /\+\s*=?\s*1\b/], advice: { sign: /\bwhile\s+[\p{L}_][\p{L}\d_]*\s*(?:<=?|>=?)\s*[\p{L}_]/u, text: "Legg målet i en egen variabel, så er det lettere å endre." } },
   },
   {
     id: "statistics-outlier",
@@ -302,10 +266,7 @@ export const examTasks: ExamTask[] = [
     codingMission: "Finn gjennomsnittet. Bruk en løkke og abs til å skrive ut målinger som ligger mer enn 20 cm fra gjennomsnittet.",
     successCriteria: ["gjennomsnittet beregnes fra listen", "alle målinger undersøkes i en løkke", "absolutt avstand sammenlignes med 20", "programmet peker ut 182"],
     starterCode: "malinger = [124, 125, 123, 124, 182, 125]\n\n# Finn gjennomsnittet\n\n# Undersøk hver måling\n# Skriv ut mulige avvik",
-    testCases: [
-      { change: "den oppgitte listen", expect: "gjennomsnitt 133.83 og mulig avvik 182", why: "Viser hvordan ekstremverdien påvirker gjennomsnittet." },
-      { change: "[124, 125, 123, 124, 126, 125]", expect: "ingen mulige avvik", why: "Tester at programmet ikke alltid varsler." },
-    ],
+    testCases: [cases.outlier([124, 125, 123, 124, 182, 125]), cases.outlier([124, 125, 123, 124, 126, 125]), cases.outlier([100, 140])],
     hints: [
       { title: "Finn sentrum først", body: "Bruk summen av verdiene delt på antall verdier." },
       { title: "Avstand skal være positiv", body: "abs gjør både -48 og 48 om til en avstand på 48.", code: "avstand = abs(maling - gjennomsnitt)" },
@@ -315,7 +276,7 @@ export const examTasks: ExamTask[] = [
     solutionNotes: ["sum / len finner gjennomsnittet", "abs gjør forskjellen om til en positiv avstand", "if-testen bruker den valgte grensen på 20 cm"],
     sensorTip: "Sensor ser etter vurdering, ikke bare kode. Forklar hvorfor 182 bør undersøkes, og at det ikke automatisk kan slettes.",
     reflection: "Ville medianen vært et bedre sentralmål her? Begrunn uten å bare svare ja eller nei.",
-    checks: [{ label: "Koden beregner et gjennomsnitt fra målingene", codeIncludesAny: ["sum(", "mean(", "statistics.mean("] }, { label: "Alle målingene undersøkes", codeIncludes: ["for"] }, { label: "Avstanden fra gjennomsnittet sammenlignes med 20", codeIncludesAny: ["abs(", "> 20", "+ 20", "- 20"] }, { label: "Resultatet peker ut 182 som mulig avvik", outputIncludes: ["182"] }, { label: "Forbedring: gjennomsnittet vises slik at vurderingen kan etterprøves", kind: "advice", outputIncludesAny: ["133.83", "133,83", "gjennomsnitt"] }],
+    method: { description: "gjennomsnitt, løkke og en avstand som sammenlignes med 20", signs: [/\b(sum|mean)\s*\(|\//, /\b(for|while)\b/, /\babs\s*\(/, /\b20\b/] },
   },
   {
     id: "dice-simulation",
@@ -360,8 +321,8 @@ export const examTasks: ExamTask[] = [
     successCriteria: ["begge terningene trekkes tilfeldig i hver runde", "treff øker bare ved sum 7", "andelen bruker treff / antall_forsok", "prosenten forklares"],
     starterCode: "import random\n\nantall_forsok = 10000\ntreff = 0\n\n# Gjenta forsøket\n# Kast to terninger\n# Tell sum 7\n\n# Regn ut og skriv andelen",
     testCases: [
-      { change: "10 000 forsøk", expect: "en prosent som ofte ligger nær 16,7 %", why: "Mange forsøk gjør resultatet mer stabilt." },
-      { change: "100 forsøk", expect: "større variasjon mellom kjøringer", why: "Viser forskjellen på sannsynlighet og ett tilfeldig resultat." },
+      cases.manual("10 000 forsøk", "Sjekk at prosent = treff / 10 000 · 100. Sammenlign med 16,7 %."),
+      cases.manual("100 forsøk", "Sjekk at prosent = treff / 100 · 100. Se etter større variasjon."),
     ],
     hints: [
       { title: "Lag ett tilfeldig utfall", body: "randint(1, 6) gir et heltall fra og med 1 til og med 6." },
@@ -372,7 +333,7 @@ export const examTasks: ExamTask[] = [
     solutionNotes: ["løkka gjør 10 000 uavhengige forsøk", "treff er en teller", "andelen vil variere litt mellom kjøringer", "6 av 36 mulige kombinasjoner gir sum 7"],
     sensorTip: "Ikke påstå at simuleringen beviser den eksakte sannsynligheten. Sammenlign resultatet med 1/6 og kommenter tilfeldig variasjon.",
     reflection: "Hvorfor blir ikke resultatet nødvendigvis nøyaktig 16,7 %, selv med 10 000 forsøk?",
-    checks: [{ label: "Tilfeldige terningkast gjentas i en løkke", codeIncludes: ["for", "randint"] }, { label: "Programmet undersøker om summen er 7", codeIncludes: ["== 7"] }, { label: "En teller økes ved treff", codeIncludesAny: ["+= 1", "+ 1"] }, { label: "Andelen regnes ut fra treff og antall forsøk", codeIncludes: ["/"] }, { label: "Resultatet viser prosent", outputIncludes: ["%"] }, { label: "Forbedring: utskriften skiller mellom treff, andel og prosent", kind: "advice", outputIncludesAny: ["andel", "prosent"] }],
+    method: { description: "løkke, tilfeldige tall, test mot 7, teller og divisjon", signs: [/\b(for|while)\b/, /\b(randint|randrange|choice)\s*\(/, /==\s*7\b|\b7\s*==/, /\+\s*=?\s*1\b/, /\//] },
   },
   {
     id: "right-triangle-exam",
@@ -417,8 +378,9 @@ export const examTasks: ExamTask[] = [
     successCriteria: ["lengste side velges sikkert", "Pytagoras er synlig", "abs brukes til avvik", "if/else gir en forståelig konklusjon"],
     starterCode: "sider = [60, 80, 100]\nsider.sort()\na, b, c = sider\n\n# Finn avviket mellom a² + b² og c²\n# Sammenlign med toleransen 25\n# Skriv en konklusjon",
     testCases: [
-      { change: "[60, 80, 100]", expect: "rettvinklet", why: "Et eksakt pytagoreisk trippel." },
-      { change: "[60, 80, 100.2]", expect: "ikke rettvinklet med toleranse 25", why: "Tester den valgte grensen og måleusikkerheten." },
+      cases.triangle("[60, 80, 100]", true, undefined, 0),
+      cases.triangle("[60, 80, 100.2]", false, undefined, 40.04),
+      cases.triangle("[60, 80, 100.1]", true, undefined, 20.01),
     ],
     hints: [
       { title: "Gjør rekkefølgen trygg", body: "Etter sortering er c den lengste siden." },
@@ -429,7 +391,7 @@ export const examTasks: ExamTask[] = [
     solutionNotes: ["sortering sikrer at c er lengst", "Pytagoras sammenlignes som én forskjell", "toleransen er et modellvalg som må begrunnes"],
     sensorTip: "Toleransen 25 er ikke en universell sannhet. Full uttelling krever at du forklarer at grensen må passe målemetode og enhet.",
     reflection: "Hvordan ville konklusjonen endret seg hvis måleutstyret bare var nøyaktig til nærmeste centimeter?",
-    checks: [{ label: "Den lengste siden velges på en trygg måte", codeIncludesAny: ["sort", "sorted(", "max("] }, { label: "Pytagoras beregnes med kvadrerte sidelengder", codeIncludesAny: ["** 2", "* a", "* b", "* c"] }, { label: "Et måleavvik sammenlignes med en toleranse", codeIncludesAny: ["abs(", "<= 25", "<= toleranse", "<= grense"] }, { label: "Programmet skriver en forståelig konklusjon", outputIncludes: ["rettvinklet"] }, { label: "Forbedring: størrelsen på avviket vises eller forklares", kind: "advice", outputIncludesAny: ["avvik", "forskjell"] }],
+    method: { description: "valg av lengste side, kvadrering, absoluttverdi og sammenligning", signs: [/\b(sorted|sort|max)\s*\(/, /\*|\bpow\s*\(/, /\babs\s*\(/, /[<>]/] },
   },
   {
     id: "ticket-equation-search",
@@ -473,10 +435,7 @@ export const examTasks: ExamTask[] = [
     codingMission: "Bygg søket selv og skriv en full setning med løsningen. Legg også inn en teller som viser hvor mange kandidater programmet undersøkte før det fant svaret.",
     successCriteria: ["alle mulige voksenantall kan testes", "barneantallet følger totalen 120", "inntekten kontrolleres", "løsningen og antall undersøkte kandidater forklares"],
     starterCode: "antall_billetter = 120\nmal_inntekt = 14400\nundersokt = 0\n\n# Test alle mulige antall voksenbilletter\n# Finn antall barn\n# Regn ut inntekten\n# Skriv løsningen når begge krav stemmer",
-    testCases: [
-      { change: "120 billetter og 14 400 kr", expect: "60 voksne og 60 barn", why: "150 · 60 + 90 · 60 = 14 400." },
-      { change: "20 billetter og 2400 kr", expect: "10 voksne og 10 barn", why: "Tester at modellen kan brukes med andre totaler." },
-    ],
+    testCases: [cases.tickets(120, 14400), cases.tickets(20, 2400), cases.tickets(20, 1800), cases.tickets(20, 3000)],
     hints: [
       { title: "La én ukjent styre den andre", body: "Når voksne er valgt, må resten av billettene være barn." },
       { title: "Test inntektskravet", body: "Regn ut inntekten for hver kandidat og sammenlign med målet." },
@@ -486,7 +445,7 @@ export const examTasks: ExamTask[] = [
     solutionNotes: ["range dekker alle ikke-negative heltallsløsninger", "første krav brukes til å finne barn", "andre krav kontrolleres i if-testen", "break stopper når løsningen er funnet"],
     sensorTip: "Koden alene er ikke hele svaret. Forklar hvordan de to kravene fra teksten finnes igjen i programmet.",
     reflection: "Hva er fordelen og ulempen med systematisk søk sammenlignet med å løse ligningssettet algebraisk?",
-    checks: [{ label: "Mulige billettfordelinger undersøkes systematisk", codeIncludes: ["for", "range"] }, { label: "Både billettantall og inntekt brukes i beregningen", codeIncludes: ["120", "14400"] }, { label: "Resultatet viser 60 voksne og 60 barn", outputIncludes: ["60", "voksen", "barn"] }, { label: "Forbedring: programmet teller eller forklarer hvor mange kandidater som ble undersøkt", kind: "advice", codeIncludesAny: ["+= 1", "+ 1"], outputIncludesAny: ["kandidat", "undersøkt", "undersokt"] }],
+    method: { description: "systematisk søk med en løkke og begge billettprisene", signs: [/\b(for|while)\b/, /\b150\b/, /\b90\b/, /==/] },
   },
   {
     id: "water-model-validity",
@@ -530,11 +489,7 @@ export const examTasks: ExamTask[] = [
     codingMission: "Lag funksjonen vann(t) som returnerer minst 0 liter. Skriv en tabell for t = 0 til 16, og marker første hele minutt den opprinnelige modellen ville blitt negativ.",
     successCriteria: ["funksjonen bruker 900 - 65 * t", "resultatet begrenses ved 0", "en løkke lager tabell", "første negative modellverdi identifiseres og forklares"],
     starterCode: "def vann(t):\n    modell = 900 - 65 * t\n    # Returner aldri mindre enn 0\n\n# Lag tabell fra 0 til 16 minutter\n\n# Finn første hele minutt der den opprinnelige modellen blir negativ",
-    testCases: [
-      { change: "t = 0", expect: "900 liter", why: "Tester startverdien." },
-      { change: "t = 10", expect: "250 liter", why: "Tester endringen per minutt." },
-      { change: "t = 14", expect: "0 liter, opprinnelig modell -10", why: "Tester skillet mellom matematisk formel og fysisk modell." },
-    ],
+    testCases: [14, 0, 10, 13, 16].map(cases.water),
     hints: [
       { title: "Bevar den opprinnelige modellen", body: "Regn først ut 900 - 65 * t i en egen variabel." },
       { title: "Legg inn den fysiske grensen", body: "max velger den største av 0 og modellverdien.", code: "return max(0, modell)" },
@@ -544,6 +499,6 @@ export const examTasks: ExamTask[] = [
     solutionNotes: ["den lineære formelen beholdes slik at tankegangen er synlig", "max hindrer fysisk meningsløse negative svar", "den andre løkken finner grensen for modellens gyldighet"],
     sensorTip: "Et eksamenssvar bør skille mellom «formelen gir -10» og «tanken har 0 liter». Det viser at du vurderer modellen, ikke bare regner.",
     reflection: "Hvilke andre antakelser gjør modellen – for eksempel om pumpefarten – og hvordan kan de svikte i virkeligheten?",
-    checks: [{ label: "En funksjon bruker modellen 900 − 65 · t", codeIncludes: ["def", "900 - 65 *"] }, { label: "Programmet hindrer negativ vannmengde", codeIncludesAny: ["max(0", "max(modell, 0", "< 0"] }, { label: "En løkke lager eller undersøker tabellen", codeIncludes: ["for"] }, { label: "Resultatet finner modellbruddet ved 14 minutter", outputIncludes: ["14"], outputIncludesAny: ["negativ", "-10"] }, { label: "Forbedring: utskriften skiller mellom modellverdien og fysisk vannmengde", kind: "advice", outputIncludesAny: ["modell", "0 liter", "-10"] }],
+    method: { description: "funksjon, vannmodell, nedre grense og løkke", signs: [/\bdef\b/, /\b900\b/, /\b65\b/, /-/, /\*/, /\bmax\s*\(|[<>]/, /\b(for|while)\b/] },
   },
 ];

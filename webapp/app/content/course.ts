@@ -238,16 +238,16 @@ export const modules: Module[] = [
       "Hvorfor skriver Python 600.0 og ikke bare 600?",
     ],
     task:
-      "Endre programmet slik at det regner ut prisen etter 30 % rabatt. Kjør koden og sjekk svaret.",
+      "Jakken koster 800 kr. Endre rabatten til 30 %. Skriv ut hva du betaler. Prøv deretter et nytt kontrolltilfelle.",
     taskHint: "Du trenger bare å endre verdien til rabatt.",
     expected: ["560", "560.0"],
     teacher: {
       purpose:
         "Bygg bro mellom prosentregning, vekstfaktor og tilordning i Python. Hovedsaken er forklaring, ikke skrivehastighet.",
       before: [
-        "La elevene regne svaret uten kode først.",
-        "Be dem forutsi utskriften før de trykker Kjør.",
-        "Lag en sportabell med kolonnene pris, rabatt og ny_pris.",
+        "3 min: Del 800 kr i fire like deler. 4 min: Forutsi prisen etter 25 % rabatt uten å kjøre koden.",
+        "6 min: Kjør og følg variablene. Bytt til 30 %. 5 min: Forklar forskjellen mellom spart beløp og ny pris.",
+        "7 min: Test 500 kr med 20 % rabatt og 49 kr frakt. Kontroll: 449 kr uten rabatt på frakten, 439,20 kr med rabatt på alt.",
       ],
       misconceptions: [
         "20 % skrives som 20 i stedet for 0.20.",

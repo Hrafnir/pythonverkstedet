@@ -1,5 +1,5 @@
 export const learningOrder = [1, 2, 3, 4, 10, 5, 6, 9, 7, 8];
-export const lessonSteps = ["Forstå", "Forutsi", "Prøv", "Forklar", "Oppgave"];
+export const lessonSteps = ["Forstå", "Forutsi", "Prøv", "Forklar", "Oppgave", "Overfør"];
 export const lessonMeta: Record<number, { before:string; goal:string; minutes:string; extra:string; tests:string[] }> = {
   1:{before:"Ingen programmering fra før",goal:"Forklar hvordan verdier lagres og brukes i et regnestykke.",minutes:"20–30 min",extra:"Lag et program som regner ut pris med både rabatt og frakt.",tests:["800 kr med 30 % rabatt → 560 kr", "500 kr med 20 % rabatt → 400 kr"]},
   2:{before:"Variabler og print",goal:"Forutsi hvilken gren programmet velger.",minutes:"20–30 min",extra:"Lag en regel som velger mellom tre billettpriser.",tests:["37 → oddetall", "0 og 18 → partall", "−3 → oddetall"]},
@@ -10,5 +10,5 @@ export const lessonMeta: Record<number, { before:string; goal:string; minutes:st
   7:{before:"Løkker og vinkler",goal:"Tegn og forklar en regulær åttekant.",minutes:"30–40 min",extra:"Velg farge og tykkelse. Spill av figuren og eksporter SVG.",tests:["8 sider og 45° sving → lukket åttekant", "4 sider og 90° sving → kvadrat", "Dobbel lengde endrer ikke antallet sider"]},
   8:{before:"Variabler, vilkår og grunnleggende lister",goal:"Utforsk og begrunn innstillingene i et ferdig Snake-bibliotek.",minutes:"30–45 min",extra:"Gå videre til Pygame for å skrive bevegelse og kollisjon selv.",tests:["Prøv begge veggreglene", "Sammenlign to hastigheter", "Forklar hvilke deler som er skjult i spill-biblioteket"]},
   9:{before:"Funksjoner og grunnleggende lister",goal:"Tegn en graf og kontroller verdier, akser og nullpunkt.",minutes:"30–45 min",extra:"Bruk den komplette grafmalen for å velge utsnitt, tallsteg og akseforhold.",tests:["f(0) = 6", "f(2) = 0", "f(4) = −6", "Grafen må krysse x-aksen ved 2"]},
-  10:{before:"Variabler og løkker",goal:"Les data, regn med tallverdier og hold dager og temperaturer sammen.",minutes:"3 × 20 min",extra:"Håndter tomme rader og flere like varme dager.",tests:["Eksempelfilen: gjennomsnitt 13,0", "Finn alle dager med høyeste temperatur", "Prøv en ny liste og en fil med tom rad"]},
+  10:{before:"Variabler og løkker",goal:"Les data, regn med tallverdier og hold dager og temperaturer sammen.",minutes:"3 × 20 min",extra:"Håndter tomme rader og finn alle dagene hvis flere deler rekorden.",tests:["Eksempelfilen: gjennomsnitt 13,0", "Finn den første dagen med høyeste temperatur", "Prøv en ny liste og en fil med tom rad"]},
 };

@@ -22,6 +22,11 @@ test('stegvis kjøring markerer editorlinjen og skjuler markering etter redigeri
  const check=async()=>{const line=Number(await page.locator('.trace-code-line>span').textContent());await expect(page.locator('.syntax-gutter .is-trace-line')).toHaveText(String(line));};
  await check();await page.getByRole('button',{name:'Neste →',exact:true}).click();await check();
  await e.fill('print(123)');await expect(page.locator('.syntax-line.is-trace-line')).toHaveCount(0);
+ await expect(page.locator('.trace-player')).toBeHidden();
+ await expect(page.locator('.studio-output header [role=status]')).toContainText('Kjør på nytt');
+ await page.getByRole('button',{name:'Variabler',exact:true}).click();
+ await expect(page.locator('.stale-result-notice')).toBeVisible();
+ await expect(page.locator('.variable-inspector')).toBeHidden();
 });
 test('nettbiblioteker merkes som nedlasting, ikke garantert offline',async({page})=>{
  await page.goto('/');await page.getByRole('textbox',{name:'Skriv Python-kode'}).fill('import numpy as np');
