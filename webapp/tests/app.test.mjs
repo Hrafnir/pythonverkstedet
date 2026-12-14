@@ -258,6 +258,24 @@ test("GitHub Pages-pakken er komplett", () => {
   }
 });
 
+test("Google finner den samme forsiden i HTML, robots.txt og nettstedskartet", () => {
+  const published = file => readFileSync(`github-dist/${file}`, "utf8");
+  const home = `https://${published("CNAME").trim()}/`;
+  const html = published("index.html");
+  assert.equal(home, "https://skolepython.no/");
+  assert.ok(html.includes(`<link rel="canonical" href="${home}"`));
+  assert.match(html, /<h1>Skolepython<\/h1>/);
+  assert.doesNotMatch(html, /noindex/i);
+  const website = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(website.url, home);
+  assert.equal(website.name, "Skolepython");
+  const robots = published("robots.txt");
+  assert.ok(robots.includes(`Sitemap: ${home}sitemap.xml`));
+  assert.doesNotMatch(robots, /^Disallow:\s*\/\s*$/im);
+  assert.ok(published("sitemap.xml").includes(`<loc>${home}</loc>`));
+  assert.match(published("pygame-runner.html"), /name="robots" content="noindex"/);
+});
+
 test("Pygame-laben kjører pygame-ce i et eget canvas", () => {
   assert.match(page, /Pygame-lab/);
   assert.match(page, /src="\.\/pygame-runner\.html"/);

@@ -2435,11 +2435,12 @@ export default function Home() {
   const editorId = pygameView ? "pygame-code" : examTrainingView ? "exam-code" : challengeView ? "challenge-code" : playground ? "playground-code" : "python-code";
   const hasTask = view === "learn" || pygameView || !!(challengeView && activeChallenge) || !!(examTrainingView && activeExamTask);
   const directory = curriculumView || (challengeView && !activeChallenge) || (examTrainingView && !activeExamTask);
+  const BrandLabel = playground ? "h1" : "span";
   return (
     <main className={`studio ${focusMode ? "is-focused" : ""} ${projector?"projector":""}`} style={{"--lesson-width":lessonWidth+"px"} as CSSProperties}>
       <a className="skip-link" href={`#${editorId}`} onClick={()=>focusEditor()}>Til koden</a>
       <header className="studio-header">
-        <a className="studio-brand" href="#code" onClick={e=>{e.preventDefault();choosePlayground();}} aria-label="Skolepython – åpne kode"><img src="./brand/kodeormen-256.png" width="34" height="34" alt=""/><span>Skolepython<small>Fra Bjørnsveen</small></span></a>
+        <a className="studio-brand" href="#code" onClick={e=>{e.preventDefault();choosePlayground();}} aria-label="Skolepython – åpne kode"><img src="./brand/kodeormen-256.png" width="34" height="34" alt=""/><BrandLabel>Skolepython<small>Fra Bjørnsveen</small></BrandLabel></a>
         <nav aria-label="Hovedområder" className="studio-nav">
           <a href="#code" aria-current={playground?"page":undefined} onClick={e=>{e.preventDefault();choosePlayground();}}>〈/〉 Kode</a>
           <a href={`#learn/${activeId}`} aria-current={view==="learn"||pygameView?"page":undefined} onClick={e=>{e.preventDefault();chooseModule(active);}}>Lær</a>
@@ -2490,6 +2491,13 @@ export default function Home() {
               <div className="result-scroll">
                 {pygameView ? <><div className="pygame-frame-wrap"><iframe key={pygameFrameKey} ref={pygameFrameRef} src="./pygame-runner.html" title="Pygame-spillflate" allow="autoplay" /></div><button onClick={savePygameImage}>Lagre bilde</button><pre className="pygame-console" aria-live="polite">{pygameConsole}</pre></> : <>
                   {resultIsStale&&<p className="stale-result-notice" role="status">{dataChanged?dataWarning:"Koden er endret. Dette er resultatet fra forrige kjøring. Kjør på nytt før du vurderer svaret."}</p>}
+                  {playground && resultTab === "output" && !code && executedCode === null && !runnerBusy && (
+                    <div className="empty-result">
+                      <strong>Prøv Python i nettleseren</strong>
+                      <p>Skriv <code>print(3 * 7)</code> i kodefeltet. Hva tror du svaret blir?</p>
+                      <p>Under <b>Lær</b> kan du utforske variabler, løkker og grafer. Under <b>Øv</b> finner du matematikkoppgaver og eksamenstrening for 8.–10. trinn.</p>
+                    </div>
+                  )}
                   {resultTab==="output"&&<>{errorCoach&&!resultIsStale?errorCoachPanel():<pre className="console-output" aria-live="polite">{output}</pre>}{pythonInputRequest && <form className="console-input" aria-label="Svar til Python" onSubmit={submitPythonInput}>
                     <label htmlFor="python-input-answer" className="console-input-prompt">{pythonInputRequest.prompt}</label>
                     <div className="console-input-row">

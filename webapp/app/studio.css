@@ -1,6 +1,10 @@
 /* Shared workspace. Content, code and results keep independent scroll positions. */
 :root{--paper:#fff;--cream:#f4f6f4;--ink:#213c38;--ink-soft:#5e706c;--green:#286d57;--green-dark:#184a3d;--mint:#e5f1e9;--coral:#eaa470;--line:#dbe4de;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace}
 body{font-size:15px;line-height:1.55;background:var(--cream);font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+.site-intro { max-width: 36rem; margin: 10vh auto; padding: 0 24px; text-align: center; }
+.site-intro h1 { margin: 8px 0; }
+.site-intro p { margin: 8px 0 16px; }
+.studio .studio-brand h1 { margin: 0; font: inherit; letter-spacing: inherit; }
 .studio{height:100dvh;min-height:400px;display:flex;flex-direction:column;color:var(--ink);overflow:hidden}
 .studio button,.studio select,.studio summary{font-size:13px}
 .studio button{border:1px solid var(--line);border-radius:7px;background:#fff;padding:7px 11px;cursor:pointer;font-weight:600;line-height:1.4}
